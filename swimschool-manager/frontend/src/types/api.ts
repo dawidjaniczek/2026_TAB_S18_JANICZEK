@@ -6,6 +6,15 @@ export type ClientStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED";
 
 export type PassStatus = "ACTIVE" | "FROZEN" | "EXPIRED" | "FINISHED";
 
+export type BookingStatus =
+  | "BOOKED"
+  | "ATTENDED"
+  | "CANCELLED_ON_TIME"
+  | "NO_SHOW"
+  | "RESCHEDULED";
+
+export type GroupLessonType = "GROUP" | "INDIVIDUAL";
+
 export type LessonType =
   | "INDIVIDUAL"
   | "SEMI_INDIVIDUAL"
@@ -86,17 +95,117 @@ export interface InstructorUpdatePayload {
   password?: string;
 }
 
+export interface InstructorSkillItem {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  description: string | null;
+}
+
+export interface InstructorQualificationItem {
+  id: string;
+  instructor_id: string;
+  instructor_skill_id: string;
+  skill_code: string;
+  skill_name: string;
+  skill_category: string;
+  lesson_type: LessonType;
+  skill_level: SkillLevel;
+  valid_from: string | null;
+  valid_until: string | null;
+  document_file_url: string | null;
+  has_file?: boolean;
+  file_name?: string | null;
+}
+
+export interface QualificationCreatePayload {
+  instructor_skill_id: string;
+  lesson_type: LessonType;
+  skill_level: SkillLevel;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  document_file_url?: string | null;
+}
+
+export interface QualificationUpdatePayload {
+  instructor_skill_id?: string;
+  lesson_type?: LessonType;
+  skill_level?: SkillLevel;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  document_file_url?: string | null;
+}
+
+export interface GroupInstructorItem {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+}
+
+export interface GroupMemberItem {
+  membership_id: string;
+  client_id: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  skill_level: SkillLevel;
+  joined_at: string;
+  status: string;
+}
+
 export interface GroupItem {
   id: string;
   name: string;
+  lesson_type: GroupLessonType | string;
   target_skill_level: SkillLevel | null;
   min_age: number | null;
   max_age: number | null;
   max_participants: number | null;
+  instructors: GroupInstructorItem[];
+  members: GroupMemberItem[];
+}
+
+export interface GroupCreatePayload {
+  lesson_type: GroupLessonType;
+  name?: string | null;
+  target_skill_level?: SkillLevel | null;
+  min_age?: number | null;
+  max_age?: number | null;
+  max_participants?: number | null;
+  instructor_id?: string | null;
+  client_id?: string | null;
+}
+
+export interface GroupUpdatePayload {
+  lesson_type?: GroupLessonType;
+  name?: string | null;
+  target_skill_level?: SkillLevel | null;
+  min_age?: number | null;
+  max_age?: number | null;
+  max_participants?: number | null;
+}
+
+export interface SessionBookingItem {
+  id: string;
+  client_id: string;
+  client_name: string;
+  status: BookingStatus | string;
+  pass_id: string | null;
+  pass_used_lessons: number | null;
+  pass_total_lessons: number | null;
+  pass_counter: string;
+  pass_status: string | null;
+  pass_valid_until: string | null;
+  lesson_number?: number | null;
 }
 
 export interface SessionItem {
   id: string;
+  instructor_id: string;
+  facility_id: string;
+  swim_group_id: string | null;
   start_time: string;
   duration_minutes: number;
   type: LessonType | string;
@@ -104,15 +213,33 @@ export interface SessionItem {
   facility_name: string;
   instructor_name: string;
   group_name: string | null;
+  bookings: SessionBookingItem[];
 }
 
 export interface SessionCreatePayload {
   instructor_id: string;
   facility_id: string;
   swim_group_id?: string | null;
+  client_id?: string | null;
+  pass_id?: string | null;
   start_time: string;
   duration_minutes: number;
   type: LessonType;
+  repeat_count?: number;
+  repeat_interval_days?: number;
+  auto_enroll_group_members?: boolean;
+}
+
+export interface SessionCreateResponse extends SessionItem {
+  created_count?: number;
+  created_ids?: string[];
+}
+
+export interface SessionReschedulePayload {
+  start_time: string;
+  duration_minutes?: number;
+  facility_id?: string;
+  instructor_id?: string;
 }
 
 export interface PassItem {
@@ -142,6 +269,18 @@ export interface PassUpdatePayload {
   status?: PassStatus;
 }
 
+export interface PassAttendedLessonItem {
+  booking_id: string;
+  status: string;
+  session_id: string;
+  start_time: string;
+  duration_minutes: number;
+  lesson_type: string;
+  instructor_name: string;
+  facility_name: string;
+  group_name: string | null;
+}
+
 export interface ContractItem {
   id: string;
   client_id: string;
@@ -152,6 +291,8 @@ export interface ContractItem {
   signed_file_url: string | null;
   is_signed: boolean;
   generated_at: string;
+  has_file?: boolean;
+  file_name?: string | null;
 }
 
 export interface ContractCreatePayload {

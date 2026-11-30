@@ -14,6 +14,7 @@ frontend/dist/
 # Backend (Python)
 backend/.venv/
 backend/__pycache__/
+backend/uploads/
 *.pyc
 .pytest_cache/
 

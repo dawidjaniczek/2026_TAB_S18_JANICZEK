@@ -2,6 +2,7 @@ import type {
   AuthUser,
   BookingCreatePayload,
   BookingItem,
+  BookingStatus,
   ClientCreatePayload,
   ClientItem,
   ClientUpdatePayload,
@@ -9,15 +10,24 @@ import type {
   ContractItem,
   ContractUpdatePayload,
   FacilityItem,
+  GroupCreatePayload,
   GroupItem,
+  GroupUpdatePayload,
   InstructorCreatePayload,
   InstructorItem,
+  InstructorQualificationItem,
+  InstructorSkillItem,
   InstructorUpdatePayload,
+  PassAttendedLessonItem,
   PassCreatePayload,
   PassItem,
   PassUpdatePayload,
+  QualificationCreatePayload,
+  QualificationUpdatePayload,
   SessionCreatePayload,
+  SessionCreateResponse,
   SessionItem,
+  SessionReschedulePayload,
 } from "../types/api";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -37,6 +47,48 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   }
 
   return response.json() as Promise<T>;
+}
+
+async function uploadBinaryFile<T>(url: string, file: File): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(
+      errorData?.detail ?? `Nie udało się wgrać pliku (${response.status})`
+    );
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function downloadBinaryFile(
+  url: string,
+  fallbackName: string
+): Promise<void> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(
+      errorData?.detail ?? `Nie udało się pobrać pliku (${response.status})`
+    );
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
 }
 
 export const api = {
@@ -89,13 +141,117 @@ export const api = {
       }
     ),
 
+  getInstructorSkills: () =>
+    request<InstructorSkillItem[]>("/api/instructors/skills"),
+
+  getInstructorQualifications: (instructorId: string) =>
+    request<InstructorQualificationItem[]>(
+      `/api/instructors/${instructorId}/qualifications`
+    ),
+
+  createInstructorQualification: (
+    instructorId: string,
+    payload: QualificationCreatePayload
+  ) =>
+    request<InstructorQualificationItem>(
+      `/api/instructors/${instructorId}/qualifications`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateInstructorQualification: (
+    qualId: string,
+    payload: QualificationUpdatePayload
+  ) =>
+    request<InstructorQualificationItem>(
+      `/api/instructors/qualifications/${qualId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteInstructorQualification: (qualId: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/instructors/qualifications/${qualId}`,
+      { method: "DELETE" }
+    ),
+
+  uploadQualificationFile: (qualId: string, file: File) =>
+    uploadBinaryFile<InstructorQualificationItem>(
+      `${API_URL}/api/instructors/qualifications/${qualId}/file?filename=${encodeURIComponent(file.name)}`,
+      file
+    ),
+
+  downloadQualificationFile: (
+    qualId: string,
+    fallbackName = "kwalifikacja.pdf"
+  ) =>
+    downloadBinaryFile(
+      `${API_URL}/api/instructors/qualifications/${qualId}/file`,
+      fallbackName
+    ),
+
   getGroups: () => request<GroupItem[]>("/api/groups"),
+
+  createGroup: (payload: GroupCreatePayload) =>
+    request<GroupItem>("/api/groups", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateGroup: (groupId: string, payload: GroupUpdatePayload) =>
+    request<GroupItem>(`/api/groups/${groupId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteGroup: (groupId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/groups/${groupId}`, {
+      method: "DELETE",
+    }),
+
+  assignGroupInstructor: (groupId: string, instructorId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/instructors`, {
+      method: "POST",
+      body: JSON.stringify({ instructor_id: instructorId }),
+    }),
+
+  removeGroupInstructor: (groupId: string, instructorId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/instructors/${instructorId}`, {
+      method: "DELETE",
+    }),
+
+  addGroupMember: (groupId: string, clientId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ client_id: clientId }),
+    }),
+
+  removeGroupMember: (groupId: string, clientId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/members/${clientId}`, {
+      method: "DELETE",
+    }),
 
   getSessions: () => request<SessionItem[]>("/api/sessions"),
 
   createSession: (payload: SessionCreatePayload) =>
-    request<SessionItem>("/api/sessions", {
+    request<SessionCreateResponse>("/api/sessions", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  cancelSession: (sessionId: string, isCancelled = true) =>
+    request<SessionItem>(`/api/sessions/${sessionId}/cancel`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_cancelled: isCancelled }),
+    }),
+
+  rescheduleSession: (sessionId: string, payload: SessionReschedulePayload) =>
+    request<SessionItem>(`/api/sessions/${sessionId}/reschedule`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
 
@@ -113,6 +269,9 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+
+  getPassAttendedLessons: (passId: string) =>
+    request<PassAttendedLessonItem[]>(`/api/passes/${passId}/lessons`),
 
   deletePass: (passId: string) =>
     request<{ deleted: boolean; id: string }>(`/api/passes/${passId}`, {
@@ -134,6 +293,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  uploadContractFile: (contractId: string, file: File) =>
+    uploadBinaryFile<ContractItem>(
+      `${API_URL}/api/contracts/${contractId}/file?filename=${encodeURIComponent(file.name)}`,
+      file
+    ),
+
+  downloadContractFile: (contractId: string, fallbackName = "umowa.pdf") =>
+    downloadBinaryFile(
+      `${API_URL}/api/contracts/${contractId}/file`,
+      fallbackName
+    ),
+
   deleteContract: (contractId: string) =>
     request<{ deleted: boolean; id: string }>(`/api/contracts/${contractId}`, {
       method: "DELETE",
@@ -152,4 +323,18 @@ export const api = {
       `/api/bookings/${bookingId}/attend`,
       { method: "PATCH" }
     ),
+
+  updateBookingStatus: (bookingId: string, status: BookingStatus) =>
+    request<{ booking_id: string; status: BookingStatus }>(
+      `/api/bookings/${bookingId}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }
+    ),
+
+  deleteBooking: (bookingId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/bookings/${bookingId}`, {
+      method: "DELETE",
+    }),
 };

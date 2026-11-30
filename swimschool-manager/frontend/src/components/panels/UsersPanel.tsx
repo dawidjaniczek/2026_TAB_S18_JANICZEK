@@ -7,6 +7,7 @@ import type {
   SkillLevel,
 } from "../../types/api";
 import { ClientDetailsDrawer } from "./ClientDetailsDrawer";
+import { InstructorQualificationsDrawer } from "./InstructorQualificationsDrawer";
 
 const skillLabels: Record<SkillLevel, string> = {
   BEGINNER: "Początkujący",
@@ -79,6 +80,9 @@ export function UsersPanel() {
   const [instructorsSuccess, setInstructorsSuccess] = useState<string | null>(
     null
   );
+  const [expandedInstructorId, setExpandedInstructorId] = useState<
+    string | null
+  >(null);
 
   const [showInstructorForm, setShowInstructorForm] = useState(false);
   const [editingInstructorId, setEditingInstructorId] = useState<string | null>(
@@ -364,6 +368,7 @@ export function UsersPanel() {
       setInstructorsError(null);
       setInstructorsSuccess(null);
       await api.deleteInstructor(inst.id);
+      if (expandedInstructorId === inst.id) setExpandedInstructorId(null);
       if (editingInstructorId === inst.id) closeInstructorForm();
       setInstructorsSuccess("Usunięto instruktora.");
       await reloadInstructors();
@@ -655,8 +660,8 @@ export function UsersPanel() {
           <div>
             <h3>Instruktorzy</h3>
             <p className="panel-muted">
-              Zarządzanie kontami instruktorów w tabelach <code>users</code> i{" "}
-              <code>instructors</code>.
+              Kliknij wybrany wiersz instruktora, aby zarządzać jego{" "}
+              <strong>kwalifikacjami i dokumentami</strong>.
             </p>
           </div>
           <div className="header-actions">
@@ -814,35 +819,74 @@ export function UsersPanel() {
                     </td>
                   </tr>
                 ) : (
-                  instructors.map((inst) => (
-                    <tr key={inst.id}>
-                      <td>
-                        <strong>
-                          {inst.first_name} {inst.last_name}
-                        </strong>
-                      </td>
-                      <td>{inst.email}</td>
-                      <td>{inst.phone}</td>
-                      <td>
-                        <div className="action-row">
-                          <button
-                            type="button"
-                            className="secondary-action"
-                            onClick={() => openEditInstructor(inst)}
-                          >
-                            Edytuj
-                          </button>
-                          <button
-                            type="button"
-                            className="danger-action"
-                            onClick={() => handleDeleteInstructor(inst)}
-                          >
-                            Usuń
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  instructors.map((inst) => {
+                    const isExpanded = expandedInstructorId === inst.id;
+                    return (
+                      <Fragment key={inst.id}>
+                        <tr
+                          className={`clickable-row ${isExpanded ? "expanded" : ""}`}
+                          onClick={() =>
+                            setExpandedInstructorId(isExpanded ? null : inst.id)
+                          }
+                          title="Kliknij, aby zarządzać kwalifikacjami instruktora"
+                        >
+                          <td>
+                            <div className="expandable-name">
+                              <span className="expand-chevron">
+                                {isExpanded ? "▾" : "▸"}
+                              </span>
+                              <strong>
+                                {inst.first_name} {inst.last_name}
+                              </strong>
+                            </div>
+                          </td>
+                          <td>{inst.email}</td>
+                          <td>{inst.phone}</td>
+                          <td>
+                            <div
+                              className="action-row"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() =>
+                                  setExpandedInstructorId(
+                                    isExpanded ? null : inst.id
+                                  )
+                                }
+                              >
+                                {isExpanded ? "Zwiń" : "Kwalifikacje"}
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary-action"
+                                onClick={() => openEditInstructor(inst)}
+                              >
+                                Edytuj
+                              </button>
+                              <button
+                                type="button"
+                                className="danger-action"
+                                onClick={() => handleDeleteInstructor(inst)}
+                              >
+                                Usuń
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="expanded-detail-row">
+                            <td colSpan={4}>
+                              <InstructorQualificationsDrawer
+                                instructor={inst}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })
                 )}
               </tbody>
             </table>

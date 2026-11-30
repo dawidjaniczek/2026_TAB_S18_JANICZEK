@@ -1,7 +1,8 @@
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timedelta
+from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from psycopg.errors import ForeignKeyViolation, InvalidTextRepresentation
 from app.db import get_connection
 
 router = APIRouter(prefix="/api", tags=["Schedule & Groups"])
@@ -11,37 +12,34 @@ class SessionCreate(BaseModel):
     instructor_id: str
     facility_id: str
     swim_group_id: Optional[str] = None
+    client_id: Optional[str] = None
+    pass_id: Optional[str] = None
     start_time: datetime
     duration_minutes: int = 45
     type: str  # INDIVIDUAL, SEMI_INDIVIDUAL, GROUP, AQUAAEROBICS, SPECIAL_EVENT
+    repeat_count: int = 1
+    repeat_interval_days: int = 7
+    auto_enroll_group_members: bool = True
 
 
-@router.get("/facilities")
-def list_facilities():
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, name, address, city FROM facilities ORDER BY name;")
-            return cur.fetchall()
+class SessionCancelPayload(BaseModel):
+    is_cancelled: bool = True
 
 
-@router.get("/groups")
-def list_groups():
-    sql = """
-        SELECT id, name, target_skill_level, min_age, max_age, max_participants
-        FROM swim_groups
-        ORDER BY name;
-    """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql)
-            return cur.fetchall()
+class SessionReschedulePayload(BaseModel):
+    start_time: datetime
+    duration_minutes: Optional[int] = None
+    facility_id: Optional[str] = None
+    instructor_id: Optional[str] = None
 
 
-@router.get("/sessions")
-def list_sessions():
-    sql = """
+def _fetch_enriched_sessions(cur, session_id: Optional[str] = None) -> list[dict[str, Any]]:
+    base_sql = """
         SELECT
             ls.id,
+            ls.instructor_id,
+            ls.facility_id,
+            ls.swim_group_id,
             ls.start_time,
             ls.duration_minutes,
             ls.type,
@@ -53,53 +51,395 @@ def list_sessions():
         JOIN facilities f ON f.id = ls.facility_id
         JOIN users u ON u.id = ls.instructor_id
         LEFT JOIN swim_groups sg ON sg.id = ls.swim_group_id
-        ORDER BY ls.start_time;
     """
+    if session_id:
+        cur.execute(base_sql + " WHERE ls.id = %s;", (session_id,))
+    else:
+        cur.execute(base_sql + " ORDER BY ls.start_time;")
+
+    sessions = cur.fetchall()
+    if not sessions:
+        return []
+
+    session_ids = [s["id"] for s in sessions]
+    cur.execute(
+        """
+        SELECT
+            b.id,
+            b.lesson_session_id,
+            b.client_id,
+            c.first_name || ' ' || c.last_name AS client_name,
+            b.status,
+            b.pass_id,
+            p.used_lessons AS pass_used_lessons,
+            p.total_lessons AS pass_total_lessons,
+            COALESCE(p.used_lessons || '/' || p.total_lessons, 'brak') AS pass_counter,
+            p.status AS pass_status,
+            p.valid_until AS pass_valid_until
+        FROM bookings b
+        JOIN clients c ON c.id = b.client_id
+        LEFT JOIN passes p ON p.id = b.pass_id
+        WHERE b.lesson_session_id = ANY(%s)
+        ORDER BY c.last_name, c.first_name;
+        """,
+        (session_ids,),
+    )
+
+    bookings_rows = cur.fetchall()
+    pass_ids = list({row["pass_id"] for row in bookings_rows if row["pass_id"] is not None})
+
+    lesson_number_by_booking: dict[Any, int] = {}
+    if pass_ids:
+        cur.execute(
+            """
+            SELECT
+                b.id AS booking_id,
+                b.pass_id,
+                ls.start_time
+            FROM bookings b
+            JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+            WHERE b.pass_id = ANY(%s)
+              AND ls.type = 'INDIVIDUAL'
+              AND ls.is_cancelled = FALSE
+              AND b.status <> 'CANCELLED_ON_TIME'
+            ORDER BY ls.start_time ASC, b.id ASC;
+            """,
+            (pass_ids,),
+        )
+        rows_by_pass: dict[Any, list[dict[str, Any]]] = {}
+        for prow in cur.fetchall():
+            rows_by_pass.setdefault(prow["pass_id"], []).append(prow)
+
+        for pass_rows in rows_by_pass.values():
+            for idx, r in enumerate(pass_rows, start=1):
+                lesson_number_by_booking[r["booking_id"]] = idx
+
+    bookings_by_session: dict[Any, list[dict[str, Any]]] = {sid: [] for sid in session_ids}
+    for row in bookings_rows:
+        bookings_by_session[row["lesson_session_id"]].append(
+            {
+                "id": row["id"],
+                "client_id": row["client_id"],
+                "client_name": row["client_name"],
+                "status": row["status"],
+                "pass_id": row["pass_id"],
+                "pass_used_lessons": row["pass_used_lessons"],
+                "pass_total_lessons": row["pass_total_lessons"],
+                "pass_counter": row["pass_counter"],
+                "pass_status": row["pass_status"],
+                "pass_valid_until": row["pass_valid_until"],
+                "lesson_number": lesson_number_by_booking.get(row["id"]),
+            }
+        )
+
+    return [
+        {
+            **s,
+            "bookings": bookings_by_session[s["id"]],
+        }
+        for s in sessions
+    ]
+
+
+def _has_instructor_conflict(
+    cur,
+    instructor_id: str,
+    start_time: datetime,
+    duration_minutes: int,
+    exclude_session_id: Optional[str] = None,
+) -> bool:
+    if exclude_session_id:
+        sql = """
+            SELECT 1
+            FROM lesson_sessions
+            WHERE instructor_id = %s
+              AND id <> %s
+              AND is_cancelled = FALSE
+              AND start_time < (%s + (%s * INTERVAL '1 minute'))
+              AND (start_time + (duration_minutes * INTERVAL '1 minute')) > %s
+            LIMIT 1;
+        """
+        cur.execute(sql, (instructor_id, exclude_session_id, start_time, duration_minutes, start_time))
+    else:
+        sql = """
+            SELECT 1
+            FROM lesson_sessions
+            WHERE instructor_id = %s
+              AND is_cancelled = FALSE
+              AND start_time < (%s + (%s * INTERVAL '1 minute'))
+              AND (start_time + (duration_minutes * INTERVAL '1 minute')) > %s
+            LIMIT 1;
+        """
+        cur.execute(sql, (instructor_id, start_time, duration_minutes, start_time))
+    return cur.fetchone() is not None
+
+
+def _find_active_pass_id(cur, client_id: str) -> Optional[str]:
+    cur.execute(
+        """
+        SELECT id
+        FROM passes
+        WHERE client_id = %s
+          AND status = 'ACTIVE'
+          AND used_lessons < total_lessons
+        ORDER BY valid_until ASC
+        LIMIT 1;
+        """,
+        (client_id,),
+    )
+    active_pass = cur.fetchone()
+    return str(active_pass["id"]) if active_pass else None
+
+
+@router.get("/facilities")
+def list_facilities():
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(sql)
+            cur.execute("SELECT id, name, address, city FROM facilities ORDER BY name;")
             return cur.fetchall()
+
+
+@router.get("/sessions")
+def list_sessions():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            return _fetch_enriched_sessions(cur)
 
 
 @router.post("/sessions", status_code=201)
 def create_session(session: SessionCreate):
-    # Weryfikacja konfliktu: czy ten sam instruktor nie ma już zajęć w tym oknie czasowym
-    conflict_sql = """
-        SELECT 1
-        FROM lesson_sessions
-        WHERE instructor_id = %s
-          AND is_cancelled = FALSE
-          AND start_time < (%s + (%s * INTERVAL '1 minute'))
-          AND (start_time + (duration_minutes * INTERVAL '1 minute')) > %s
-        LIMIT 1;
-    """
+    if session.duration_minutes <= 0:
+        raise HTTPException(status_code=400, detail="Czas trwania zajęć musi być większy od 0.")
+    if session.repeat_count < 1 or session.repeat_count > 52:
+        raise HTTPException(
+            status_code=400,
+            detail="Liczba powtórzeń musi mieścić się w przedziale od 1 do 52.",
+        )
+    if session.repeat_interval_days < 1 or session.repeat_interval_days > 365:
+        raise HTTPException(
+            status_code=400,
+            detail="Odstęp cykliczności musi mieścić się między 1 a 365 dni.",
+        )
+
+    occurrences = [
+        session.start_time + timedelta(days=i * session.repeat_interval_days)
+        for i in range(session.repeat_count)
+    ]
+
     insert_sql = """
         INSERT INTO lesson_sessions (instructor_id, facility_id, swim_group_id, start_time, duration_minutes, type)
         VALUES (%s, %s, %s, %s, %s, %s)
-        RETURNING id, instructor_id, facility_id, swim_group_id, start_time, duration_minutes, type, is_cancelled;
+        RETURNING id;
     """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                conflict_sql,
-                (session.instructor_id, session.start_time, session.duration_minutes, session.start_time),
-            )
-            if cur.fetchone():
-                raise HTTPException(
-                    status_code=409,
-                    detail="Konflikt grafiku: instruktor ma już zaplanowane zajęcia w tym terminie",
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                # 1. Verify no conflict for any occurrence before inserting
+                for occ_start in occurrences:
+                    if _has_instructor_conflict(
+                        cur,
+                        session.instructor_id,
+                        occ_start,
+                        session.duration_minutes,
+                    ):
+                        formatted = occ_start.strftime("%d.%m.%Y %H:%M")
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Konflikt grafiku w terminie {formatted}: instruktor ma już zaplanowane zajęcia.",
+                        )
+
+                # Determine clients to enroll
+                # Karnety dotyczą wyłącznie zajęć indywidualnych; zajęcia grupowe są rozliczane oddzielnie.
+                clients_to_enroll: list[tuple[str, Optional[str]]] = []
+                if session.client_id:
+                    chosen_pass = (
+                        (session.pass_id or _find_active_pass_id(cur, session.client_id))
+                        if session.type == "INDIVIDUAL"
+                        else None
+                    )
+                    clients_to_enroll.append((session.client_id, chosen_pass))
+                elif session.swim_group_id and session.auto_enroll_group_members:
+                    cur.execute(
+                        """
+                        SELECT client_id
+                        FROM group_memberships
+                        WHERE swim_group_id = %s AND status = 'ACTIVE';
+                        """,
+                        (session.swim_group_id,),
+                    )
+                    for row in cur.fetchall():
+                        cid = str(row["client_id"])
+                        clients_to_enroll.append((cid, None))
+
+                created_ids: list[str] = []
+                for occ_start in occurrences:
+                    cur.execute(
+                        insert_sql,
+                        (
+                            session.instructor_id,
+                            session.facility_id,
+                            session.swim_group_id,
+                            occ_start,
+                            session.duration_minutes,
+                            session.type,
+                        ),
+                    )
+                    new_session_id = str(cur.fetchone()["id"])
+                    created_ids.append(new_session_id)
+
+                    for cid, pid in clients_to_enroll:
+                        cur.execute(
+                            """
+                            INSERT INTO bookings (client_id, lesson_session_id, pass_id, status)
+                            VALUES (%s, %s, %s, 'BOOKED')
+                            ON CONFLICT (client_id, lesson_session_id) DO NOTHING;
+                            """,
+                            (cid, new_session_id, pid),
+                        )
+
+                conn.commit()
+                first_enriched = _fetch_enriched_sessions(cur, created_ids[0])[0]
+                return {
+                    **first_enriched,
+                    "created_count": len(created_ids),
+                    "created_ids": created_ids,
+                }
+    except (ForeignKeyViolation, InvalidTextRepresentation):
+        raise HTTPException(
+            status_code=400,
+            detail="Nieprawidłowy identyfikator instruktora, obiektu, grupy lub kursanta.",
+        )
+
+
+@router.patch("/sessions/{session_id}/cancel")
+def cancel_session(session_id: str, payload: Optional[SessionCancelPayload] = None):
+    target_cancelled = payload.is_cancelled if payload is not None else True
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, instructor_id, start_time, duration_minutes, is_cancelled
+                    FROM lesson_sessions
+                    WHERE id = %s;
+                    """,
+                    (session_id,),
                 )
-            cur.execute(
-                insert_sql,
-                (
-                    session.instructor_id,
-                    session.facility_id,
-                    session.swim_group_id,
-                    session.start_time,
-                    session.duration_minutes,
-                    session.type,
-                ),
-            )
-            row = cur.fetchone()
-            conn.commit()
-            return row
+                existing = cur.fetchone()
+                if not existing:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono zajęć.")
+
+                if not target_cancelled and existing["is_cancelled"]:
+                    if _has_instructor_conflict(
+                        cur,
+                        str(existing["instructor_id"]),
+                        existing["start_time"],
+                        existing["duration_minutes"],
+                        exclude_session_id=session_id,
+                    ):
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Nie można przywrócić zajęć: instruktor ma już inne zajęcia w tym terminie.",
+                        )
+
+                cur.execute(
+                    "UPDATE lesson_sessions SET is_cancelled = %s WHERE id = %s;",
+                    (target_cancelled, session_id),
+                )
+
+                if target_cancelled:
+                    cur.execute(
+                        """
+                        UPDATE bookings
+                        SET status = 'CANCELLED_ON_TIME'
+                        WHERE lesson_session_id = %s AND status = 'BOOKED';
+                        """,
+                        (session_id,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE bookings
+                        SET status = 'BOOKED'
+                        WHERE lesson_session_id = %s AND status = 'CANCELLED_ON_TIME';
+                        """,
+                        (session_id,),
+                    )
+
+                conn.commit()
+                return _fetch_enriched_sessions(cur, session_id)[0]
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator zajęć.")
+
+
+@router.patch("/sessions/{session_id}/reschedule")
+def reschedule_session(session_id: str, payload: SessionReschedulePayload):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, instructor_id, facility_id, duration_minutes
+                    FROM lesson_sessions
+                    WHERE id = %s;
+                    """,
+                    (session_id,),
+                )
+                existing = cur.fetchone()
+                if not existing:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono zajęć.")
+
+                target_instructor = payload.instructor_id or str(existing["instructor_id"])
+                target_facility = payload.facility_id or str(existing["facility_id"])
+                target_duration = (
+                    payload.duration_minutes
+                    if payload.duration_minutes is not None
+                    else existing["duration_minutes"]
+                )
+                if target_duration <= 0:
+                    raise HTTPException(status_code=400, detail="Czas trwania zajęć musi być większy od 0.")
+
+                if _has_instructor_conflict(
+                    cur,
+                    target_instructor,
+                    payload.start_time,
+                    target_duration,
+                    exclude_session_id=session_id,
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Konflikt grafiku: wybrany termin dla instruktora jest już zajęty.",
+                    )
+
+                cur.execute(
+                    """
+                    UPDATE lesson_sessions
+                    SET instructor_id = %s,
+                        facility_id = %s,
+                        start_time = %s,
+                        duration_minutes = %s,
+                        is_cancelled = FALSE
+                    WHERE id = %s;
+                    """,
+                    (
+                        target_instructor,
+                        target_facility,
+                        payload.start_time,
+                        target_duration,
+                        session_id,
+                    ),
+                )
+
+                cur.execute(
+                    """
+                    UPDATE bookings
+                    SET status = 'BOOKED'
+                    WHERE lesson_session_id = %s AND status = 'CANCELLED_ON_TIME';
+                    """,
+                    (session_id,),
+                )
+
+                conn.commit()
+                return _fetch_enriched_sessions(cur, session_id)[0]
+    except (ForeignKeyViolation, InvalidTextRepresentation):
+        raise HTTPException(status_code=400, detail="Nieprawidłowe dane przeniesienia zajęć.")

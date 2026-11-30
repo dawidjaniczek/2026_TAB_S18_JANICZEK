@@ -32,13 +32,19 @@ function renderModuleContent(moduleId: ModuleId, user: AuthUser) {
     case "users":
       return <UsersPanel />;
     case "groups":
-      return <GroupsPanel heading="Wszystkie grupy pływackie" />;
+      return <GroupsPanel canManage heading="Wszystkie grupy pływackie" />;
     case "my-groups":
-      return <GroupsPanel heading="Grupy pływackie" />;
+      return <GroupsPanel canManage heading="Grupy pływackie" />;
     case "schedule":
       return <SchedulePanel canCreate />;
     case "instructor-schedule":
-      return <SchedulePanel instructorFullName={fullName} />;
+      return (
+        <SchedulePanel
+          canCreate
+          instructorId={user.id}
+          instructorFullName={fullName}
+        />
+      );
     case "my-sessions":
       return <SchedulePanel />;
     case "reports":

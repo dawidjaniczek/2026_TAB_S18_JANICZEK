@@ -68,6 +68,9 @@ export function BookingsPanel() {
     };
   }, [clientId]);
 
+  const selectedSession = sessions.find((s) => s.id === sessionId);
+  const isIndividualSelected = selectedSession?.type === "INDIVIDUAL";
+
   async function handleCreateBooking(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!clientId || !sessionId) {
@@ -82,7 +85,7 @@ export function BookingsPanel() {
       await api.createBooking({
         client_id: clientId,
         lesson_session_id: sessionId,
-        pass_id: passId || null,
+        pass_id: isIndividualSelected ? passId || null : null,
       });
       setSuccess("Rezerwacja została utworzona.");
       setRefreshKey((k) => k + 1);
@@ -133,18 +136,27 @@ export function BookingsPanel() {
             </label>
 
             <label className="form-field">
-              <span>Karnet (opcjonalnie)</span>
-              <select
-                value={passId}
-                onChange={(e) => setPassId(e.target.value)}
-              >
-                <option value="">Bez karnetu (pojedyncze wejście)</option>
-                {passes.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.counter} ({p.status}, do {p.valid_until})
-                  </option>
-                ))}
-              </select>
+              <span>Karnet (tylko zajęcia indywidualne)</span>
+              {isIndividualSelected ? (
+                <select
+                  value={passId}
+                  onChange={(e) => setPassId(e.target.value)}
+                >
+                  <option value="">Bez karnetu (pojedyncze wejście)</option>
+                  {passes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.counter} ({p.status}, do {p.valid_until})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value="Zajęcia grupowe — rozliczane oddzielnie"
+                  readOnly
+                  disabled
+                />
+              )}
             </label>
           </div>
 

@@ -1022,6 +1022,615 @@ button {
     cursor: pointer;
 }
 
+.contract-file-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #f1f7fa;
+    border: 1px solid #d9e8f0;
+    border-radius: 8px;
+}
+
+.contract-file-info {
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.file-picker-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.file-picker-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    background: #eef6f9;
+    color: #087da5;
+    border: 1px dashed #7cc4db;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.file-picker-button:hover {
+    background: #dceef5;
+    border-color: #087da5;
+}
+
+.compact-file-btn {
+    border-style: solid;
+}
+
+.file-picked-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #153b55;
+}
+
+.link-clear-btn {
+    border: none;
+    background: transparent;
+    color: #b91c1c;
+    font-weight: 700;
+    padding: 2px 5px;
+}
+
+.secondary-action:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.sort-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    background: #f8fbfd;
+    border: 1px solid #e5edf2;
+    border-radius: 10px;
+}
+
+.sort-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.sort-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #36566d;
+}
+
+.sort-th-btn {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+}
+
+.sort-th-btn:hover {
+    color: #0784ad;
+}
+
+.assign-inline-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e5edf2;
+}
+
+.assign-inline-row .inline-select {
+    flex: 1;
+    min-width: 170px;
+}
+
+/* KALENDARZ HARMONOGRAMU (15:30 - 20:00) */
+
+.calendar-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    background: #f8fbfd;
+    border: 1px solid #e5edf2;
+    border-radius: 12px;
+}
+
+.calendar-instructor-picker,
+.calendar-week-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.week-range-label {
+    font-family: 'Manrope', sans-serif;
+    font-weight: 800;
+    font-size: 14px;
+    color: #10334c;
+    min-width: 150px;
+    text-align: center;
+}
+
+.calendar-jump-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 16px;
+    margin-bottom: 14px;
+    background: #eef6f9;
+    border: 1px solid #cde5ee;
+    border-radius: 10px;
+    font-size: 13px;
+    color: #1b445e;
+}
+
+.calendar-scroll {
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: 72px repeat(7, minmax(128px, 1fr));
+    border: 1px solid #dce8f0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: white;
+    min-width: 960px;
+}
+
+.calendar-corner {
+    padding: 12px 8px;
+    background: #f4f9fc;
+    border-bottom: 1px solid #dce8f0;
+    border-right: 1px solid #dce8f0;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #6b8294;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.calendar-day-header {
+    padding: 10px 8px;
+    background: #f4f9fc;
+    border-bottom: 1px solid #dce8f0;
+    border-right: 1px solid #e5edf2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.calendar-day-header:last-of-type {
+    border-right: none;
+}
+
+.calendar-day-header strong {
+    font-size: 13px;
+    color: #10334c;
+}
+
+.calendar-day-header span {
+    font-size: 11px;
+    color: #7b909f;
+}
+
+.calendar-day-header.today {
+    background: #e1f3fa;
+}
+
+.calendar-day-header.today strong {
+    color: #076c91;
+}
+
+.calendar-time-col {
+    position: relative;
+    background: #fafdff;
+    border-right: 1px solid #dce8f0;
+}
+
+.calendar-time-slot {
+    padding: 3px 8px 0;
+    border-bottom: 1px dashed #edf3f7;
+    font-size: 10px;
+    font-weight: 600;
+    color: #889ead;
+    text-align: right;
+}
+
+.calendar-time-slot.major-slot {
+    font-size: 11px;
+    font-weight: 800;
+    color: #4b687c;
+    border-top: 1px solid #dce8f0;
+}
+
+.calendar-time-slot:first-child {
+    border-top: none;
+}
+
+.calendar-time-slot:last-of-type {
+    border-bottom: none;
+}
+
+.calendar-time-end-label {
+    position: absolute;
+    bottom: 2px;
+    right: 8px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #4b687c;
+}
+
+.calendar-day-col {
+    position: relative;
+    border-right: 1px solid #eef3f7;
+    background: white;
+}
+
+.calendar-day-col:last-child {
+    border-right: none;
+}
+
+.calendar-day-col.today {
+    background: #fafdff;
+}
+
+.calendar-bg-slot {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 6px;
+    border: none;
+    border-bottom: 1px dashed #eef4f8;
+    background: transparent;
+    transition: background-color 0.15s;
+}
+
+.calendar-bg-slot.major-slot {
+    border-top: 1px solid #dce8f0;
+}
+
+.calendar-bg-slot:first-child {
+    border-top: none;
+}
+
+.calendar-bg-slot:last-of-type {
+    border-bottom: none;
+}
+
+.calendar-bg-slot:not(:disabled):hover {
+    background: #eef8fc;
+}
+
+.calendar-bg-slot:disabled {
+    cursor: default;
+}
+
+.slot-add-hint {
+    font-size: 10px;
+    font-weight: 700;
+    color: #0784ad;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.calendar-bg-slot:hover .slot-add-hint {
+    opacity: 1;
+}
+
+.calendar-tile {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    z-index: 2;
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    border-left-width: 4px;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    overflow: hidden;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.calendar-tile:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px #10334c20;
+    z-index: 4;
+}
+
+.tile-booked {
+    background: #e6f5fa;
+    border-color: #9bd6e7;
+    border-left-color: #087da5;
+    color: #0e3852;
+}
+
+.tile-group {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    border-left-color: #4f46e5;
+    color: #1e1b4b;
+}
+
+.recurring-box {
+    background: #f1f8fb;
+    border: 1px solid #cfe4ee;
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+.tile-attended {
+    background: #e6f7ef;
+    border-color: #9be0be;
+    border-left-color: #0f7a49;
+    color: #0d4a2f;
+}
+
+.tile-noshow {
+    background: #fef3c7;
+    border-color: #f6cf6b;
+    border-left-color: #d97706;
+    color: #78350f;
+}
+
+.tile-cancelled {
+    background: #fef2f2;
+    border-color: #fecaca;
+    border-left-color: #dc2626;
+    border-style: dashed;
+    border-left-style: solid;
+    color: #991b1b;
+    opacity: 0.82;
+}
+
+.tile-time {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+}
+
+.tile-client {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tile-meta {
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* SLOT PICKER & MODAL KAFELKA */
+
+.slot-picker-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.slot-chip {
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid #cde5ee;
+    background: #f4fafd;
+    color: #153b55;
+    font-size: 12px;
+    font-weight: 700;
+    transition: 0.15s;
+}
+
+.slot-chip:hover:not(:disabled) {
+    border-color: #087da5;
+    background: #e2f3fa;
+}
+
+.slot-chip.selected {
+    background: #087da5;
+    border-color: #087da5;
+    color: white;
+}
+
+.slot-chip.occupied {
+    background: #f3f4f6;
+    border-color: #e5e7eb;
+    color: #9ca3af;
+    cursor: not-allowed;
+    text-decoration: line-through;
+}
+
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 43, 73, 0.52);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1000;
+}
+
+.modal-dialog {
+    width: 100%;
+    max-width: 680px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: white;
+    border-radius: 16px;
+    border: 1px solid #d7e5ee;
+    box-shadow: 0 24px 55px rgba(9, 43, 73, 0.28);
+    padding: 24px 26px;
+    text-align: left;
+}
+
+.modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #e5edf2;
+    margin-bottom: 16px;
+}
+
+.modal-header h3 {
+    margin: 4px 0;
+    font-size: 20px;
+    color: #10334c;
+    text-transform: capitalize;
+}
+
+.modal-close-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid #dce6ec;
+    background: #f8fbfd;
+    color: #36566d;
+    font-weight: 700;
+}
+
+.modal-close-btn:hover {
+    background: #eef6f9;
+    color: #10334c;
+}
+
+.modal-section {
+    padding: 16px 0;
+    border-bottom: 1px solid #eef3f7;
+}
+
+.modal-section:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.modal-section h4 {
+    margin: 0 0 12px;
+    font-size: 15px;
+    color: #153b55;
+}
+
+.lesson-number-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.lesson-number-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #087da5;
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.modal-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 6px;
+}
+
+/* RAPORTY I CENNIK ZAROBKÓW */
+
+.tariff-reference-box {
+    margin-bottom: 18px;
+    padding: 16px;
+    background: #f8fbfd;
+    border: 1px solid #dce8f0;
+    border-radius: 12px;
+}
+
+.tariff-reference-box h4 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: #153b55;
+}
+
+.tariff-table {
+    max-width: 460px;
+}
+
+.earnings-total-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #e6f7ef;
+    color: #0f7a49;
+    font-weight: 800;
+    font-size: 14px;
+}
+
+.earnings-total-pill.grand-total {
+    background: #087da5;
+    color: white;
+    font-size: 15px;
+}
+
+.summary-foot-row td {
+    padding: 14px 12px;
+    background: #f4f9fc;
+    border-top: 2px solid #dce8f0;
+    color: #10334c;
+}
+
 .card-icon {
     width: 48px;
     height: 48px;

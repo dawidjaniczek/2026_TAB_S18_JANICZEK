@@ -110,6 +110,7 @@ CREATE TABLE "instructor_qualifications" (
   "skill_level" skill_level NOT NULL,
   "valid_from" date,
   "valid_until" date,
+  "document_file_url" varchar,
   CHECK ("valid_until" IS NULL OR "valid_from" IS NULL OR "valid_until" >= "valid_from")
 );
 
@@ -133,6 +134,7 @@ CREATE TABLE "facilities" (
 CREATE TABLE "swim_groups" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "name" varchar NOT NULL,
+  "lesson_type" lesson_type NOT NULL DEFAULT 'GROUP',
   "target_skill_level" skill_level,
   "min_age" int CHECK ("min_age" > 0),
   "max_age" int CHECK ("max_age" >= "min_age"),

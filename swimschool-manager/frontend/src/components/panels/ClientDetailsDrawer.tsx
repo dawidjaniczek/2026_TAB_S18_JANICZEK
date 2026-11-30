@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type {
   ClientItem,
@@ -6,6 +6,12 @@ import type {
   PassItem,
   PassStatus,
 } from "../../types/api";
+import { PassHistoryModal } from "./PassHistoryModal";
+import {
+  ALLOWED_DOC_ACCEPT,
+  ALLOWED_DOC_ERROR,
+  isAllowedDocumentFile,
+} from "./calendarUtils";
 
 interface ClientDetailsDrawerProps {
   client: ClientItem;
@@ -58,6 +64,7 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
   const [newContractTitle, setNewContractTitle] = useState("");
   const [newContractTemplate, setNewContractTemplate] = useState("");
   const [newContractSignedUrl, setNewContractSignedUrl] = useState("");
+  const [newContractFile, setNewContractFile] = useState<File | null>(null);
   const [newContractSigned, setNewContractSigned] = useState(false);
   const [savingContract, setSavingContract] = useState(false);
 
@@ -68,7 +75,12 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
   const [editContractTitle, setEditContractTitle] = useState("");
   const [editContractTemplate, setEditContractTemplate] = useState("");
   const [editContractSignedUrl, setEditContractSignedUrl] = useState("");
+  const [editContractFile, setEditContractFile] = useState<File | null>(null);
   const [editContractSigned, setEditContractSigned] = useState(false);
+  const [uploadingContractId, setUploadingContractId] = useState<string | null>(
+    null
+  );
+  const [historyPass, setHistoryPass] = useState<PassItem | null>(null);
 
   async function reloadDetails() {
     try {
@@ -235,6 +247,75 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
 
   // --- CONTRACT ACTIONS ---
 
+  function handleNewContractFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (!file) return;
+    if (!isAllowedDocumentFile(file)) {
+      setError(ALLOWED_DOC_ERROR);
+      return;
+    }
+    setError(null);
+    setNewContractFile(file);
+    if (!newContractTitle.trim()) {
+      setNewContractTitle(file.name);
+    }
+  }
+
+  function handleEditContractFilePick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (!file) return;
+    if (!isAllowedDocumentFile(file)) {
+      setError(ALLOWED_DOC_ERROR);
+      return;
+    }
+    setError(null);
+    setEditContractFile(file);
+  }
+
+  async function handleQuickUploadFile(
+    contractId: string,
+    e: ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!isAllowedDocumentFile(file)) {
+      setError(ALLOWED_DOC_ERROR);
+      return;
+    }
+
+    try {
+      setUploadingContractId(contractId);
+      setError(null);
+      setFeedback(null);
+      await api.uploadContractFile(contractId, file);
+      setFeedback(`Wgrano plik umowy: ${file.name}`);
+      await reloadDetails();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Nie udało się wgrać pliku umowy."
+      );
+    } finally {
+      setUploadingContractId(null);
+    }
+  }
+
+  async function handleDownloadFile(contract: ContractItem) {
+    try {
+      setError(null);
+      await api.downloadContractFile(
+        contract.id,
+        contract.file_name || contract.title || "umowa.pdf"
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Nie udało się pobrać pliku umowy."
+      );
+    }
+  }
+
   async function handleCreateContract(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!newContractTitle.trim()) {
@@ -245,18 +326,30 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
       setSavingContract(true);
       setError(null);
       setFeedback(null);
-      await api.createClientContract(client.id, {
+      const created = await api.createClientContract(client.id, {
         title: newContractTitle.trim(),
         template_url: newContractTemplate.trim() || null,
-        signed_file_url: newContractSignedUrl.trim() || null,
+        signed_file_url: newContractFile
+          ? null
+          : newContractSignedUrl.trim() || null,
         is_signed: newContractSigned,
       });
+
+      if (newContractFile) {
+        await api.uploadContractFile(created.id, newContractFile);
+      }
+
       setNewContractTitle("");
       setNewContractTemplate("");
       setNewContractSignedUrl("");
+      setNewContractFile(null);
       setNewContractSigned(false);
       setShowAddContract(false);
-      setFeedback("Dodano nową umowę.");
+      setFeedback(
+        newContractFile
+          ? `Dodano nową umowę i wgrano plik: ${newContractFile.name}`
+          : "Dodano nową umowę."
+      );
       await reloadDetails();
     } catch (err) {
       setError(
@@ -292,6 +385,7 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
     setEditContractTitle(contract.title);
     setEditContractTemplate(contract.template_url ?? "");
     setEditContractSignedUrl(contract.signed_file_url ?? "");
+    setEditContractFile(null);
     setEditContractSigned(contract.is_signed);
   }
 
@@ -305,10 +399,18 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
       await api.updateContract(editingContractId, {
         title: editContractTitle.trim(),
         template_url: editContractTemplate.trim() || null,
-        signed_file_url: editContractSignedUrl.trim() || null,
+        ...(editContractFile
+          ? {}
+          : { signed_file_url: editContractSignedUrl.trim() || null }),
         is_signed: editContractSigned,
       });
+
+      if (editContractFile) {
+        await api.uploadContractFile(editingContractId, editContractFile);
+      }
+
       setEditingContractId(null);
+      setEditContractFile(null);
       setFeedback("Zapisano zmiany w umowie.");
       await reloadDetails();
     } catch (err) {
@@ -538,6 +640,13 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                       <div className="action-row">
                         <button
                           type="button"
+                          className="primary-action small-btn"
+                          onClick={() => setHistoryPass(pass)}
+                        >
+                          📅 Odbyte zajęcia
+                        </button>
+                        <button
+                          type="button"
                           className="secondary-action"
                           onClick={() => handleQuickExtendPass(pass, 30)}
                         >
@@ -632,15 +741,46 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                   />
                 </label>
                 <label className="form-field">
-                  <span>Plik podpisany</span>
+                  <span>Ścieżka pliku umowy (opcjonalnie)</span>
                   <input
                     type="text"
                     value={newContractSignedUrl}
                     onChange={(e) => setNewContractSignedUrl(e.target.value)}
                     placeholder="/signed/klient.pdf"
+                    disabled={Boolean(newContractFile)}
                   />
                 </label>
               </div>
+
+              <div className="file-picker-row">
+                <label className="file-picker-button">
+                  <span>📁 Wybierz plik z dysku</span>
+                  <input
+                    type="file"
+                    accept={ALLOWED_DOC_ACCEPT}
+                    onChange={handleNewContractFilePick}
+                    hidden
+                  />
+                </label>
+                {newContractFile ? (
+                  <span className="file-picked-name">
+                    Wybrano: <strong>{newContractFile.name}</strong>
+                    <button
+                      type="button"
+                      className="link-clear-btn"
+                      onClick={() => setNewContractFile(null)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ) : (
+                  <span className="sub-text">
+                    Dozwolone formaty: zdjęcie (JPG, PNG, WEBP, GIF, BMP), PDF,
+                    DOC/DOCX
+                  </span>
+                )}
+              </div>
+
               <label className="checkbox-field">
                 <input
                   type="checkbox"
@@ -695,16 +835,52 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                           />
                         </label>
                         <label className="form-field">
-                          <span>Podpisany plik</span>
+                          <span>Ścieżka pliku umowy</span>
                           <input
                             type="text"
                             value={editContractSignedUrl}
                             onChange={(e) =>
                               setEditContractSignedUrl(e.target.value)
                             }
+                            disabled={Boolean(editContractFile)}
                           />
                         </label>
                       </div>
+
+                      <div className="file-picker-row">
+                        <label className="file-picker-button">
+                          <span>📁 Wybierz nowy plik z dysku</span>
+                          <input
+                            type="file"
+                            accept={ALLOWED_DOC_ACCEPT}
+                            onChange={handleEditContractFilePick}
+                            hidden
+                          />
+                        </label>
+                        {editContractFile ? (
+                          <span className="file-picked-name">
+                            Nowy plik: <strong>{editContractFile.name}</strong>
+                            <button
+                              type="button"
+                              className="link-clear-btn"
+                              onClick={() => setEditContractFile(null)}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ) : (
+                          contract.has_file && (
+                            <button
+                              type="button"
+                              className="secondary-action"
+                              onClick={() => handleDownloadFile(contract)}
+                            >
+                              ⬇ Pobierz obecny plik
+                            </button>
+                          )
+                        )}
+                      </div>
+
                       <label className="checkbox-field">
                         <input
                           type="checkbox"
@@ -726,7 +902,10 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                         <button
                           type="button"
                           className="secondary-action"
-                          onClick={() => setEditingContractId(null)}
+                          onClick={() => {
+                            setEditingContractId(null);
+                            setEditContractFile(null);
+                          }}
                         >
                           Anuluj
                         </button>
@@ -748,11 +927,6 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                               Opiekun: {contract.guardian_name}
                             </div>
                           )}
-                          {contract.signed_file_url && (
-                            <div className="sub-text">
-                              Plik: <code>{contract.signed_file_url}</code>
-                            </div>
-                          )}
                         </div>
                         <span
                           className={`status-badge ${
@@ -761,6 +935,61 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                         >
                           {contract.is_signed ? "Podpisana" : "Niepodpisana"}
                         </span>
+                      </div>
+
+                      {/* Ścieżka pliku + eksplorator (wgraj / pobierz) */}
+                      <div className="contract-file-bar">
+                        <div className="contract-file-info">
+                          <span className="sub-text">Plik umowy: </span>
+                          {contract.signed_file_url ? (
+                            <code>
+                              {contract.file_name || contract.signed_file_url}
+                            </code>
+                          ) : (
+                            <span className="sub-text">brak pliku</span>
+                          )}
+                          {contract.signed_file_url && !contract.has_file && (
+                            <span className="sub-text">
+                              {" "}
+                              (tylko ścieżka — wgraj plik z dysku)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="action-row">
+                          <label className="file-picker-button compact-file-btn">
+                            <span>
+                              {uploadingContractId === contract.id
+                                ? "Wgrywanie..."
+                                : contract.has_file
+                                  ? "⬆ Zmień plik"
+                                  : "⬆ Dodaj plik"}
+                            </span>
+                            <input
+                              type="file"
+                              accept={ALLOWED_DOC_ACCEPT}
+                              disabled={uploadingContractId === contract.id}
+                              onChange={(e) =>
+                                handleQuickUploadFile(contract.id, e)
+                              }
+                              hidden
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            className="secondary-action"
+                            disabled={!contract.has_file}
+                            title={
+                              contract.has_file
+                                ? "Pobierz plik umowy na dysk"
+                                : "Najpierw wgraj plik umowy z dysku"
+                            }
+                            onClick={() => handleDownloadFile(contract)}
+                          >
+                            ⬇ Pobierz plik
+                          </button>
+                        </div>
                       </div>
 
                       <div className="action-row">
@@ -796,6 +1025,14 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
           )}
         </section>
       </div>
+
+      {historyPass && (
+        <PassHistoryModal
+          client={client}
+          pass={historyPass}
+          onClose={() => setHistoryPass(null)}
+        />
+      )}
     </div>
   );
 }

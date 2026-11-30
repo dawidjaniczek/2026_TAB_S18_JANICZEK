@@ -13,6 +13,11 @@ from app.db import get_connection
 router = APIRouter(prefix="/api", tags=["Passes & Bookings"])
 
 PassStatus = Literal["ACTIVE", "FROZEN", "EXPIRED", "FINISHED"]
+BookingStatus = Literal["BOOKED", "ATTENDED", "CANCELLED_ON_TIME", "NO_SHOW", "RESCHEDULED"]
+
+
+class BookingStatusUpdate(BaseModel):
+    status: BookingStatus
 
 
 class BookingCreate(BaseModel):
@@ -194,6 +199,41 @@ def update_pass(pass_id: str, data: PassUpdate):
         raise HTTPException(status_code=400, detail="Nieprawidłowe dane karnetu.")
 
 
+@router.get("/passes/{pass_id}/lessons")
+def get_pass_attended_lessons(pass_id: str):
+    sql = """
+        SELECT
+            b.id AS booking_id,
+            b.status,
+            ls.id AS session_id,
+            ls.start_time,
+            ls.duration_minutes,
+            ls.type AS lesson_type,
+            u.first_name || ' ' || u.last_name AS instructor_name,
+            f.name AS facility_name,
+            sg.name AS group_name
+        FROM bookings b
+        JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+        JOIN users u ON u.id = ls.instructor_id
+        JOIN facilities f ON f.id = ls.facility_id
+        LEFT JOIN swim_groups sg ON sg.id = ls.swim_group_id
+        WHERE b.pass_id = %s
+          AND ls.type = 'INDIVIDUAL'
+          AND b.status IN ('ATTENDED', 'NO_SHOW')
+        ORDER BY ls.start_time ASC;
+    """
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM passes WHERE id = %s;", (pass_id,))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=404, detail="Nie znaleziono karnetu.")
+                cur.execute(sql, (pass_id,))
+                return cur.fetchall()
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator karnetu.")
+
+
 @router.delete("/passes/{pass_id}")
 def delete_pass(pass_id: str):
     try:
@@ -219,7 +259,10 @@ def list_bookings():
             c.first_name || ' ' || c.last_name AS client_name,
             ls.start_time,
             ls.type AS lesson_type,
-            COALESCE(p.used_lessons || '/' || p.total_lessons, 'brak') AS pass_counter
+            CASE
+                WHEN ls.type <> 'INDIVIDUAL' THEN 'grupowe (osobno)'
+                ELSE COALESCE(p.used_lessons || '/' || p.total_lessons, 'brak')
+            END AS pass_counter
         FROM bookings b
         JOIN clients c ON c.id = b.client_id
         JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
@@ -242,7 +285,19 @@ def create_booking(booking: BookingCreate):
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(sql, (booking.client_id, booking.lesson_session_id, booking.pass_id))
+                cur.execute(
+                    "SELECT type FROM lesson_sessions WHERE id = %s;",
+                    (booking.lesson_session_id,),
+                )
+                session_row = cur.fetchone()
+                if not session_row:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono zajęć.")
+
+                # Karnet obowiązuje tylko na zajęcia indywidualne
+                effective_pass_id = (
+                    booking.pass_id if session_row["type"] == "INDIVIDUAL" else None
+                )
+                cur.execute(sql, (booking.client_id, booking.lesson_session_id, effective_pass_id))
                 row = cur.fetchone()
                 conn.commit()
                 return row
@@ -255,7 +310,13 @@ def mark_attended(booking_id: str):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, status, pass_id FROM bookings WHERE id = %s FOR UPDATE;",
+                """
+                SELECT b.id, b.status, b.pass_id, ls.type AS lesson_type
+                FROM bookings b
+                JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                WHERE b.id = %s
+                FOR UPDATE OF b;
+                """,
                 (booking_id,),
             )
             booking = cur.fetchone()
@@ -269,7 +330,7 @@ def mark_attended(booking_id: str):
                 (booking_id,),
             )
 
-            if booking["pass_id"]:
+            if booking["pass_id"] and booking["lesson_type"] == "INDIVIDUAL":
                 cur.execute(
                     """
                     UPDATE passes
@@ -284,3 +345,116 @@ def mark_attended(booking_id: str):
                 )
             conn.commit()
     return {"booking_id": booking_id, "status": "ATTENDED"}
+
+
+@router.patch("/bookings/{booking_id}/status")
+def update_booking_status(booking_id: str, payload: BookingStatusUpdate):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT b.id, b.status, b.pass_id, ls.type AS lesson_type
+                    FROM bookings b
+                    JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                    WHERE b.id = %s
+                    FOR UPDATE OF b;
+                    """,
+                    (booking_id,),
+                )
+                booking = cur.fetchone()
+                if not booking:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+
+                old_status = booking["status"]
+                new_status = payload.status
+                if old_status == new_status:
+                    return {"booking_id": booking_id, "status": new_status}
+
+                cur.execute(
+                    "UPDATE bookings SET status = %s WHERE id = %s;",
+                    (new_status, booking_id),
+                )
+
+                charged_statuses = {"ATTENDED", "NO_SHOW"}
+                was_charged = old_status in charged_statuses
+                now_charged = new_status in charged_statuses
+
+                if booking["pass_id"] and booking["lesson_type"] == "INDIVIDUAL":
+                    if not was_charged and now_charged:
+                        cur.execute(
+                            """
+                            UPDATE passes
+                            SET used_lessons = used_lessons + 1,
+                                status = CASE
+                                    WHEN used_lessons + 1 >= total_lessons THEN 'FINISHED'::pass_status
+                                    ELSE status
+                                END
+                            WHERE id = %s AND used_lessons < total_lessons;
+                            """,
+                            (booking["pass_id"],),
+                        )
+                    elif was_charged and not now_charged:
+                        cur.execute(
+                            """
+                            UPDATE passes
+                            SET used_lessons = GREATEST(used_lessons - 1, 0),
+                                status = CASE
+                                    WHEN status = 'FINISHED' AND GREATEST(used_lessons - 1, 0) < total_lessons
+                                        THEN 'ACTIVE'::pass_status
+                                    ELSE status
+                                END
+                            WHERE id = %s;
+                            """,
+                            (booking["pass_id"],),
+                        )
+
+                conn.commit()
+        return {"booking_id": booking_id, "status": new_status}
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator rezerwacji.")
+
+
+@router.delete("/bookings/{booking_id}")
+def delete_booking(booking_id: str):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT b.id, b.status, b.pass_id, ls.type AS lesson_type
+                    FROM bookings b
+                    JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                    WHERE b.id = %s
+                    FOR UPDATE OF b;
+                    """,
+                    (booking_id,),
+                )
+                booking = cur.fetchone()
+                if not booking:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+
+                if (
+                    booking["status"] in ("ATTENDED", "NO_SHOW")
+                    and booking["pass_id"]
+                    and booking["lesson_type"] == "INDIVIDUAL"
+                ):
+                    cur.execute(
+                        """
+                        UPDATE passes
+                        SET used_lessons = GREATEST(used_lessons - 1, 0),
+                            status = CASE
+                                WHEN status = 'FINISHED' AND GREATEST(used_lessons - 1, 0) < total_lessons
+                                    THEN 'ACTIVE'::pass_status
+                                ELSE status
+                            END
+                        WHERE id = %s;
+                        """,
+                        (booking["pass_id"],),
+                    )
+
+                cur.execute("DELETE FROM bookings WHERE id = %s;", (booking_id,))
+                conn.commit()
+                return {"deleted": True, "id": booking_id}
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator rezerwacji.")
