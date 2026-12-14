@@ -52,6 +52,50 @@ export function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString("pl-PL");
 }
 
+export const MIN_BIRTH_DATE = "1900-01-01";
+export const INVALID_BIRTH_DATE_MESSAGE =
+  "Nieprawidłowa data urodzenia. Podaj prawidłową datę (od 01.01.1900 do dzisiaj).";
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function validateBirthDate(
+  value: string,
+  badInput = false
+): string | null {
+  if (badInput) {
+    return INVALID_BIRTH_DATE_MESSAGE;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return INVALID_BIRTH_DATE_MESSAGE;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return INVALID_BIRTH_DATE_MESSAGE;
+  }
+  if (trimmed < MIN_BIRTH_DATE || trimmed > getTodayIsoDate()) {
+    return INVALID_BIRTH_DATE_MESSAGE;
+  }
+  return null;
+}
+
 export function statusBadgeClass(status: string): string {
   switch (status) {
     case "ACTIVE":

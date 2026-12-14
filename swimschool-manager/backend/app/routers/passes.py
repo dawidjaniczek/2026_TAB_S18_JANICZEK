@@ -56,37 +56,101 @@ def _serialize_pass(row: dict) -> dict:
 def list_passes(
     client_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    lesson_category: Optional[str] = Query(default=None),
+    low_lessons: bool = Query(default=False),
+    expiring_soon: bool = Query(default=False),
     _user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
 ):
     if status and status not in VALID_PASS_STATUSES:
         raise HTTPException(status_code=400, detail="Nieprawidłowy status karnetu")
+    if lesson_category and lesson_category not in {"INDIVIDUAL", "GROUP", "UNSPECIFIED"}:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy typ karnetu")
 
     conditions = []
     params: list = []
     if client_id:
-        conditions.append("p.client_id = %s")
+        conditions.append("client_id = %s")
         params.append(client_id)
     if status:
-        conditions.append("p.status = %s::pass_status")
+        conditions.append("status = %s::pass_status")
         params.append(status)
+    if search and search.strip():
+        conditions.append("client_name ILIKE %s")
+        params.append(f"%{search.strip()}%")
+    if lesson_category:
+        conditions.append("lesson_category = %s")
+        params.append(lesson_category)
+
+    if low_lessons and expiring_soon:
+        conditions.append(
+            "(remaining_lessons <= 2 OR (valid_until >= CURRENT_DATE AND valid_until <= CURRENT_DATE + 7))"
+        )
+    elif low_lessons:
+        conditions.append("remaining_lessons <= 2")
+    elif expiring_soon:
+        conditions.append("(valid_until >= CURRENT_DATE AND valid_until <= CURRENT_DATE + 7)")
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     sql = f"""
+        WITH enriched_passes AS (
+            SELECT
+                p.id,
+                p.client_id,
+                c.first_name || ' ' || c.last_name AS client_name,
+                c.last_name AS client_last_name,
+                p.total_lessons,
+                p.used_lessons,
+                (p.total_lessons - p.used_lessons) AS remaining_lessons,
+                p.used_lessons || '/' || p.total_lessons AS counter,
+                p.valid_from,
+                p.valid_until,
+                p.status,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM bookings b
+                        JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                        WHERE b.pass_id = p.id AND ls.type = 'INDIVIDUAL'
+                    ) THEN 'INDIVIDUAL'
+                    WHEN EXISTS (
+                        SELECT 1 FROM bookings b
+                        JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                        WHERE b.pass_id = p.id AND ls.type <> 'INDIVIDUAL'
+                    ) THEN 'GROUP'
+                    WHEN EXISTS (
+                        SELECT 1 FROM group_memberships gm
+                        JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                        WHERE gm.client_id = p.client_id AND gm.status = 'ACTIVE' AND sg.lesson_type = 'INDIVIDUAL'
+                    ) AND NOT EXISTS (
+                        SELECT 1 FROM group_memberships gm
+                        JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                        WHERE gm.client_id = p.client_id AND gm.status = 'ACTIVE' AND sg.lesson_type <> 'INDIVIDUAL'
+                    ) THEN 'INDIVIDUAL'
+                    WHEN EXISTS (
+                        SELECT 1 FROM group_memberships gm
+                        JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                        WHERE gm.client_id = p.client_id AND gm.status = 'ACTIVE' AND sg.lesson_type <> 'INDIVIDUAL'
+                    ) THEN 'GROUP'
+                    ELSE 'UNSPECIFIED'
+                END AS lesson_category
+            FROM passes p
+            JOIN clients c ON c.id = p.client_id
+        )
         SELECT
-            p.id,
-            p.client_id,
-            c.first_name || ' ' || c.last_name AS client_name,
-            p.total_lessons,
-            p.used_lessons,
-            (p.total_lessons - p.used_lessons) AS remaining_lessons,
-            p.used_lessons || '/' || p.total_lessons AS counter,
-            p.valid_from,
-            p.valid_until,
-            p.status
-        FROM passes p
-        JOIN clients c ON c.id = p.client_id
+            id,
+            client_id,
+            client_name,
+            total_lessons,
+            used_lessons,
+            remaining_lessons,
+            counter,
+            valid_from,
+            valid_until,
+            status,
+            lesson_category
+        FROM enriched_passes
         {where_clause}
-        ORDER BY p.valid_until DESC, c.last_name;
+        ORDER BY valid_until DESC, client_last_name;
     """
     with get_connection() as conn:
         with conn.cursor() as cur:

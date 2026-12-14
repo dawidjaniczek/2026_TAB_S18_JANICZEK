@@ -16,7 +16,8 @@ export type ModuleId =
   | "my-account"
   | "my-sessions"
   | "my-passes"
-  | "info";
+  | "info"
+  | "guide";
 
 export interface DashboardModule {
   id: ModuleId;
@@ -56,6 +57,13 @@ export const MODULES_BY_ROLE: Record<UserRole, DashboardModule[]> = {
       title: "Raporty",
       description: "Przeglądaj dane i statystyki.",
     },
+    {
+      id: "guide",
+      slug: "obsluga-programu",
+      icon: "?",
+      title: "Obsługa programu",
+      description: "Prosta instrukcja krok po kroku, jak poruszać się po panelu.",
+    },
   ],
   RECEPTION: [
     {
@@ -85,6 +93,13 @@ export const MODULES_BY_ROLE: Record<UserRole, DashboardModule[]> = {
       icon: "✓",
       title: "Umowy",
       description: "Generuj umowy i oznaczaj podpisane dokumenty.",
+    },
+    {
+      id: "guide",
+      slug: "obsluga-programu",
+      icon: "?",
+      title: "Obsługa programu",
+      description: "Prosta instrukcja krok po kroku, jak poruszać się po panelu.",
     },
   ],
   INSTRUCTOR: [
@@ -116,6 +131,13 @@ export const MODULES_BY_ROLE: Record<UserRole, DashboardModule[]> = {
       title: "Poziomy i uwagi",
       description: "Przeglądaj poziom i notatki o kursantach.",
     },
+    {
+      id: "guide",
+      slug: "obsluga-programu",
+      icon: "?",
+      title: "Obsługa programu",
+      description: "Prosta instrukcja krok po kroku, jak poruszać się po panelu.",
+    },
   ],
   USER: [
     {
@@ -145,6 +167,13 @@ export const MODULES_BY_ROLE: Record<UserRole, DashboardModule[]> = {
       icon: "▤",
       title: "Informacje",
       description: "Sprawdź komunikaty szkółki, obiekty i grupy.",
+    },
+    {
+      id: "guide",
+      slug: "obsluga-programu",
+      icon: "?",
+      title: "Obsługa programu",
+      description: "Prosta instrukcja krok po kroku, jak poruszać się po panelu.",
     },
   ],
 };

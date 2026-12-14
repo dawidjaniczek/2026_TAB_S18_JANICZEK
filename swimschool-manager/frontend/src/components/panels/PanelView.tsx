@@ -10,6 +10,7 @@ import { ReceptionPassesModule } from "../reception/ReceptionPassesModule";
 import { ClientsPanel } from "./ClientsPanel";
 import { AttendancePanel } from "./ExtraPanels";
 import { GroupsPanel } from "./GroupsPanel";
+import { GuidePanel } from "./GuidePanel";
 import { ReportsPanel } from "./ReportsPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { UsersPanel } from "./UsersPanel";
@@ -59,7 +60,12 @@ function renderModuleContent(
     case "attendance":
       return <AttendancePanel />;
     case "levels-notes":
-      return <ClientsPanel heading="Poziomy i uwagi o kursantach" />;
+      return (
+        <ClientsPanel
+          heading="Poziomy i uwagi o kursantach"
+          allowNotesEdit
+        />
+      );
 
     // RECEPTION
     case "clients":
@@ -80,6 +86,10 @@ function renderModuleContent(
       return <ClientPassesContractsModule />;
     case "info":
       return <ClientInfoModule />;
+
+    // GUIDE (ALL ROLES)
+    case "guide":
+      return <GuidePanel role={user.role} />;
   }
 }
 

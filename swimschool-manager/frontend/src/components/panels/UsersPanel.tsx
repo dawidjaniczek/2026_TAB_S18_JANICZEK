@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type {
   ClientItem,
@@ -6,6 +6,8 @@ import type {
   InstructorItem,
   SkillLevel,
 } from "../../types/api";
+import { validateBirthDate } from "../../utils/labels";
+import { BirthDateInput } from "../BirthDateInput";
 import { ClientDetailsDrawer } from "./ClientDetailsDrawer";
 import { InstructorQualificationsDrawer } from "./InstructorQualificationsDrawer";
 
@@ -71,6 +73,8 @@ export function UsersPanel() {
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [clientForm, setClientForm] =
     useState<ClientFormState>(emptyClientForm);
+  const [birthDateError, setBirthDateError] = useState<string | null>(null);
+  const birthDateInputRef = useRef<HTMLInputElement>(null);
   const [savingClient, setSavingClient] = useState(false);
 
   // --- INSTRUCTORS STATE ---
@@ -173,6 +177,7 @@ export function UsersPanel() {
   function openAddClient() {
     setEditingClientId(null);
     setClientForm(emptyClientForm);
+    setBirthDateError(null);
     setShowClientForm(true);
     setClientsError(null);
     setClientsSuccess(null);
@@ -190,6 +195,7 @@ export function UsersPanel() {
       status: client.status,
       notes: client.notes ?? "",
     });
+    setBirthDateError(null);
     setShowClientForm(true);
     setClientsError(null);
     setClientsSuccess(null);
@@ -199,6 +205,7 @@ export function UsersPanel() {
     setShowClientForm(false);
     setEditingClientId(null);
     setClientForm(emptyClientForm);
+    setBirthDateError(null);
   }
 
   async function handleClientSubmit(e: FormEvent<HTMLFormElement>) {
@@ -209,6 +216,16 @@ export function UsersPanel() {
       !clientForm.phone.trim()
     ) {
       setClientsError("Imię, nazwisko i telefon klienta są wymagane.");
+      return;
+    }
+
+    const dateValidationError = validateBirthDate(
+      clientForm.birth_date,
+      birthDateInputRef.current?.validity.badInput ?? false
+    );
+    if (dateValidationError) {
+      setBirthDateError(dateValidationError);
+      setClientsError(dateValidationError);
       return;
     }
 
@@ -454,12 +471,15 @@ export function UsersPanel() {
               </label>
               <label className="form-field">
                 <span>Data urodzenia</span>
-                <input
-                  type="date"
+                <BirthDateInput
+                  inputRef={birthDateInputRef}
                   value={clientForm.birth_date}
-                  onChange={(e) =>
-                    setClientForm({ ...clientForm, birth_date: e.target.value })
+                  error={birthDateError}
+                  onValueChange={(value) =>
+                    setClientForm({ ...clientForm, birth_date: value })
                   }
+                  onErrorChange={setBirthDateError}
+                  onInvalidSubmit={setClientsError}
                 />
               </label>
               <label className="form-field">

@@ -3,18 +3,44 @@ import { api } from "../../api/client";
 import type { ClientItem, PassItem } from "../../types/api";
 import { formatDate, PASS_STATUS_LABELS, statusBadgeClass } from "../../utils/labels";
 
-function getDefaultPassDates() {
+function getPassDateWindow() {
   const now = Date.now();
   return {
-    valid_from: new Date(now).toISOString().slice(0, 10),
-    valid_until: new Date(now + 30 * 86400 * 1000).toISOString().slice(0, 10),
+    today: new Date(now).toISOString().slice(0, 10),
+    in30Days: new Date(now + 30 * 86400 * 1000).toISOString().slice(0, 10),
   };
 }
 
+const PASS_CATEGORY_LABELS: Record<string, string> = {
+  INDIVIDUAL: "Indywidualne",
+  GROUP: "Grupowe",
+  UNSPECIFIED: "Nieprzypisany",
+};
+
+interface PassFilterValues {
+  status: string;
+  search: string;
+  lessonCategory: "" | "INDIVIDUAL" | "GROUP" | "UNSPECIFIED";
+  lowLessons: boolean;
+  expiringSoon: boolean;
+}
+
+const DEFAULT_FILTERS: PassFilterValues = {
+  status: "",
+  search: "",
+  lessonCategory: "",
+  lowLessons: false,
+  expiringSoon: false,
+};
+
 export function ReceptionPassesModule() {
+  const [dateWindow] = useState(getPassDateWindow);
   const [passes, setPasses] = useState<PassItem[]>([]);
   const [clients, setClients] = useState<ClientItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState("");
+
+  // Filtry przekazywane do SQL w backendzie
+  const [filters, setFilters] = useState<PassFilterValues>(DEFAULT_FILTERS);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -23,18 +49,25 @@ export function ReceptionPassesModule() {
   const [newPass, setNewPass] = useState(() => ({
     client_id: "",
     total_lessons: 8,
-    ...getDefaultPassDates(),
+    valid_from: dateWindow.today,
+    valid_until: dateWindow.in30Days,
   }));
 
   const [extendPassId, setExtendPassId] = useState<string | null>(null);
   const [extendDate, setExtendDate] = useState("");
 
-  async function loadData(filterStatus = statusFilter) {
+  async function loadData(activeFilters: PassFilterValues = filters) {
     try {
       setLoading(true);
       setError(null);
       const [passesData, clientsData] = await Promise.all([
-        api.getPasses({ status: filterStatus || undefined }),
+        api.getPasses({
+          status: activeFilters.status || undefined,
+          search: activeFilters.search.trim() || undefined,
+          lesson_category: activeFilters.lessonCategory || undefined,
+          low_lessons: activeFilters.lowLessons,
+          expiring_soon: activeFilters.expiringSoon,
+        }),
         api.getClients(),
       ]);
       setPasses(passesData);
@@ -50,8 +83,21 @@ export function ReceptionPassesModule() {
   }
 
   useEffect(() => {
-    loadData("");
+    loadData(DEFAULT_FILTERS);
   }, []);
+
+  function updateFilters(patch: Partial<PassFilterValues>, immediate = true) {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    if (immediate) {
+      loadData(next);
+    }
+  }
+
+  function resetFilters() {
+    setFilters(DEFAULT_FILTERS);
+    loadData(DEFAULT_FILTERS);
+  }
 
   async function handleCreatePass(e: FormEvent) {
     e.preventDefault();
@@ -105,7 +151,7 @@ export function ReceptionPassesModule() {
         <div>
           <h2>Karnety i liczniki wejść</h2>
           <p className="muted-text" style={{ margin: "4px 0 0" }}>
-            Wystawiaj karnety, sprawdzaj stan wykorzystania, zamrażaj lub przedłużaj ważność.
+            Wystawiaj karnety, filtruj po kursancie, typie zajęć i kończących się karnetach, zamrażaj lub przedłużaj.
           </p>
         </div>
         <button className="btn btn-primary" onClick={() => setShowCreate((prev) => !prev)}>
@@ -201,24 +247,93 @@ export function ReceptionPassesModule() {
         </form>
       )}
 
-      <div className="toolbar">
-        <select
-          className="select"
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            loadData(e.target.value);
-          }}
-        >
-          <option value="">Wszystkie statusy</option>
-          <option value="ACTIVE">Aktywne</option>
-          <option value="FROZEN">Zamrożone</option>
-          <option value="EXPIRED">Wygasłe</option>
-          <option value="FINISHED">Wykorzystane</option>
-        </select>
-        <button className="btn btn-secondary" onClick={() => loadData(statusFilter)}>
-          Odśwież
-        </button>
+      <div className="sub-form-box" style={{ padding: 14, marginBottom: 16 }}>
+        <div className="form-grid" style={{ marginBottom: 10 }}>
+          <div className="form-field">
+            <label>Imię i nazwisko kursanta</label>
+            <input
+              className="input"
+              type="text"
+              placeholder="Szukaj po imieniu lub nazwisku..."
+              value={filters.search}
+              onChange={(e) => updateFilters({ search: e.target.value })}
+            />
+          </div>
+          <div className="form-field">
+            <label>Typ zajęć</label>
+            <select
+              className="select"
+              value={filters.lessonCategory}
+              onChange={(e) =>
+                updateFilters({
+                  lessonCategory: e.target.value as
+                    | ""
+                    | "INDIVIDUAL"
+                    | "GROUP"
+                    | "UNSPECIFIED",
+                })
+              }
+            >
+              <option value="">Wszystkie typy</option>
+              <option value="INDIVIDUAL">Indywidualne</option>
+              <option value="GROUP">Grupowe</option>
+              <option value="UNSPECIFIED">Nieprzypisany (brak zajęć)</option>
+            </select>
+          </div>
+          <div className="form-field">
+            <label>Status karnetu</label>
+            <select
+              className="select"
+              value={filters.status}
+              onChange={(e) => updateFilters({ status: e.target.value })}
+            >
+              <option value="">Wszystkie statusy</option>
+              <option value="ACTIVE">Aktywne</option>
+              <option value="FROZEN">Zamrożone</option>
+              <option value="EXPIRED">Wygasłe</option>
+              <option value="FINISHED">Wykorzystane</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="toolbar" style={{ marginBottom: 10, gap: 18 }}>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={filters.lowLessons}
+              onChange={(e) => updateFilters({ lowLessons: e.target.checked })}
+            />
+            <span>Zostały 2 lub mniej wejść</span>
+          </label>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={filters.expiringSoon}
+              onChange={(e) => updateFilters({ expiringSoon: e.target.checked })}
+            />
+            <span>Data ważności kończy się za ≤ 7 dni</span>
+          </label>
+        </div>
+
+        <div className="actions-row">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => loadData(filters)}
+          >
+            Odśwież
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={resetFilters}
+          >
+            Wyczyść filtry
+          </button>
+          <span className="count-pill">
+            Wyników: {passes.length}
+          </span>
+        </div>
       </div>
 
       {loading ? (
@@ -229,6 +344,7 @@ export function ReceptionPassesModule() {
             <thead>
               <tr>
                 <th>Kursant</th>
+                <th>Typ</th>
                 <th>Wykorzystanie</th>
                 <th>Pozostało</th>
                 <th>Okres ważności</th>
@@ -237,54 +353,76 @@ export function ReceptionPassesModule() {
               </tr>
             </thead>
             <tbody>
-              {passes.map((p) => {
-                const pct = Math.min(100, Math.round((p.used_lessons / p.total_lessons) * 100));
-                return (
-                  <tr key={p.id}>
-                    <td>
-                      <strong>{p.client_name ?? "—"}</strong>
-                    </td>
-                    <td>
-                      <strong>{p.counter}</strong>
-                      <div className="progress-track">
-                        <div className="progress-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </td>
-                    <td>{p.remaining_lessons}</td>
-                    <td>
-                      {formatDate(p.valid_from)} — {formatDate(p.valid_until)}
-                    </td>
-                    <td>
-                      <span className={statusBadgeClass(p.status)}>
-                        {PASS_STATUS_LABELS[p.status] ?? p.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="actions-row">
-                        {(p.status === "ACTIVE" || p.status === "FROZEN") && (
-                          <button
-                            className="btn btn-warning btn-sm"
-                            onClick={() => handleFreezeToggle(p)}
-                          >
-                            {p.status === "ACTIVE" ? "Zamroź (+7d)" : "Odmroź"}
-                          </button>
-                        )}
-                        {p.status !== "FINISHED" && (
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              setExtendPassId(p.id);
-                              setExtendDate(p.valid_until);
-                            }}
-                          >
-                            Przedłuż
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {passes.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="empty-cell">
+                    Brak karnetów spełniających kryteria filtrowania.
+                  </td>
+                </tr>
+              ) : (
+                passes.map((p) => {
+                  const pct = Math.min(100, Math.round((p.used_lessons / p.total_lessons) * 100));
+                  const cat = p.lesson_category ?? "UNSPECIFIED";
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <strong>{p.client_name ?? "—"}</strong>
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            cat === "INDIVIDUAL"
+                              ? "badge-info"
+                              : cat === "GROUP"
+                                ? "badge-warning"
+                                : "badge-muted"
+                          }`}
+                        >
+                          {PASS_CATEGORY_LABELS[cat] ?? cat}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{p.counter}</strong>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                      </td>
+                      <td>{p.remaining_lessons}</td>
+                      <td>
+                        {formatDate(p.valid_from)} — <strong>{formatDate(p.valid_until)}</strong>
+                      </td>
+                      <td>
+                        <span className={statusBadgeClass(p.status)}>
+                          {PASS_STATUS_LABELS[p.status] ?? p.status}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="actions-row">
+                          {(p.status === "ACTIVE" || p.status === "FROZEN") && (
+                            <button
+                              className="btn btn-warning btn-sm"
+                              onClick={() => handleFreezeToggle(p)}
+                            >
+                              {p.status === "ACTIVE" ? "Zamroź (+7d)" : "Odmroź"}
+                            </button>
+                          )}
+                          {p.status !== "FINISHED" && (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                setExtendPassId(p.id);
+                                setExtendDate(p.valid_until);
+                              }}
+                            >
+                              Przedłuż
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

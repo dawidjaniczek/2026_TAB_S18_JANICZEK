@@ -554,6 +554,19 @@ def add_member(
                     (data.client_id, group_id),
                 )
 
+                cur.execute(
+                    """
+                    INSERT INTO bookings (client_id, lesson_session_id, pass_id, status)
+                    SELECT %s, ls.id, NULL, 'BOOKED'
+                    FROM lesson_sessions ls
+                    WHERE ls.swim_group_id = %s
+                      AND ls.is_cancelled = FALSE
+                      AND ls.start_time >= CURRENT_TIMESTAMP
+                    ON CONFLICT (client_id, lesson_session_id) DO NOTHING;
+                    """,
+                    (data.client_id, group_id),
+                )
+
                 if group["lesson_type"] == "INDIVIDUAL":
                     new_name = f"{client['first_name']} {client['last_name']}"
                     cur.execute(

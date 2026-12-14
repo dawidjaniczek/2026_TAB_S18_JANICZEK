@@ -146,7 +146,7 @@ def list_bookings(
 @router.post("/bookings", status_code=201)
 def create_booking(
     booking: BookingCreate,
-    _user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
+    _user: dict = Depends(require_roles("RECEPTION", "ADMIN", "INSTRUCTOR")),
 ):
     sql = """
         INSERT INTO bookings (client_id, lesson_session_id, pass_id)
@@ -259,7 +259,7 @@ def mark_no_show(
 @router.patch("/bookings/{booking_id}/cancel")
 def cancel_booking(
     booking_id: str,
-    _user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
+    _user: dict = Depends(require_roles("RECEPTION", "ADMIN", "INSTRUCTOR")),
 ):
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -281,7 +281,7 @@ def cancel_booking(
 def reschedule_booking(
     booking_id: str,
     data: BookingRescheduleRequest,
-    _user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
+    _user: dict = Depends(require_roles("RECEPTION", "ADMIN", "INSTRUCTOR")),
 ):
     try:
         with get_connection() as conn:
@@ -405,7 +405,7 @@ def update_booking_status(
 @router.delete("/bookings/{booking_id}")
 def delete_booking(
     booking_id: str,
-    _user: dict = Depends(require_roles("ADMIN", "RECEPTION")),
+    _user: dict = Depends(require_roles("ADMIN", "RECEPTION", "INSTRUCTOR")),
 ):
     try:
         with get_connection() as conn:

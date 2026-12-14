@@ -391,6 +391,7 @@ def get_my_passes(current_user: dict = Depends(require_roles("USER"))):
                 """
                 SELECT
                     id,
+                    client_id,
                     total_lessons,
                     used_lessons,
                     (total_lessons - used_lessons) AS remaining_lessons,
@@ -407,10 +408,7 @@ def get_my_passes(current_user: dict = Depends(require_roles("USER"))):
             rows = cur.fetchall()
             for r in rows:
                 r["id"] = str(r["id"])
-                r["instructor_id"] = str(r["instructor_id"])
-                r["facility_id"] = str(r["facility_id"])
-                r["swim_group_id"] = str(r["swim_group_id"]) if r["swim_group_id"] else None
-                r["bookings"] = []
+                r["client_id"] = str(r["client_id"])
             return rows
 
 
@@ -423,6 +421,8 @@ def get_my_contracts(current_user: dict = Depends(require_roles("USER"))):
                 """
                 SELECT
                     cd.id,
+                    cd.client_id,
+                    cd.guardian_id,
                     cd.title,
                     cd.template_url,
                     cd.signed_file_url,
@@ -442,10 +442,8 @@ def get_my_contracts(current_user: dict = Depends(require_roles("USER"))):
             rows = cur.fetchall()
             for r in rows:
                 r["id"] = str(r["id"])
-                r["instructor_id"] = str(r["instructor_id"])
-                r["facility_id"] = str(r["facility_id"])
-                r["swim_group_id"] = str(r["swim_group_id"]) if r["swim_group_id"] else None
-                r["bookings"] = []
+                r["client_id"] = str(r["client_id"])
+                r["guardian_id"] = str(r["guardian_id"]) if r["guardian_id"] else None
             return rows
 
 
@@ -463,6 +461,7 @@ def get_school_info(_current_user: dict = Depends(require_roles("USER"))):
                 SELECT
                     sg.id,
                     sg.name,
+                    sg.lesson_type,
                     sg.target_skill_level,
                     sg.min_age,
                     sg.max_age,
@@ -479,6 +478,8 @@ def get_school_info(_current_user: dict = Depends(require_roles("USER"))):
             groups = cur.fetchall()
             for g in groups:
                 g["id"] = str(g["id"])
+                g["instructors"] = []
+                g["members"] = []
 
     announcements = [
         {

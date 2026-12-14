@@ -14,6 +14,17 @@ ClientStatus = Literal["ACTIVE", "INACTIVE", "SUSPENDED"]
 VALID_SKILL_LEVELS = {"BEGINNER", "INTERMEDIATE", "ADVANCED"}
 VALID_CLIENT_STATUSES = {"ACTIVE", "INACTIVE", "SUSPENDED"}
 VALID_MEMBERSHIP_STATUSES = {"WAITLISTED", "ACTIVE", "RESIGNED", "COMPLETED"}
+MIN_BIRTH_DATE = date(1900, 1, 1)
+
+
+def validate_birth_date(birth_date: Optional[date]) -> None:
+    if birth_date is None:
+        return
+    if birth_date < MIN_BIRTH_DATE or birth_date > date.today():
+        raise HTTPException(
+            status_code=400,
+            detail="Nieprawidłowa data urodzenia. Podaj prawidłową datę (od 1900-01-01 do dzisiaj).",
+        )
 
 
 class ClientCreate(BaseModel):
@@ -37,6 +48,10 @@ class ClientUpdate(BaseModel):
     birth_date: Optional[date] = None
     skill_level: Optional[SkillLevel] = None
     status: Optional[ClientStatus] = None
+    notes: Optional[str] = None
+
+
+class ClientNotesUpdate(BaseModel):
     notes: Optional[str] = None
 
 
@@ -106,7 +121,41 @@ def list_clients(
                 SELECT COUNT(*)::int
                 FROM passes p
                 WHERE p.client_id = c.id AND p.status = 'ACTIVE'
-            ) AS active_passes_count
+            ) AS active_passes_count,
+            (
+                SELECT MAX(p.valid_until)
+                FROM passes p
+                WHERE p.client_id = c.id AND p.status = 'ACTIVE'
+            ) AS active_pass_valid_until,
+            (
+                SELECT MAX(p.valid_until)
+                FROM passes p
+                WHERE p.client_id = c.id
+            ) AS latest_pass_valid_until,
+            (
+                EXISTS (
+                    SELECT 1 FROM group_memberships gm
+                    JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                    WHERE gm.client_id = c.id AND gm.status = 'ACTIVE' AND sg.lesson_type = 'INDIVIDUAL'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM bookings b
+                    JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                    WHERE b.client_id = c.id AND ls.type = 'INDIVIDUAL' AND b.status <> 'CANCELLED_ON_TIME'
+                )
+            ) AS has_individual_classes,
+            (
+                EXISTS (
+                    SELECT 1 FROM group_memberships gm
+                    JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                    WHERE gm.client_id = c.id AND gm.status = 'ACTIVE' AND sg.lesson_type <> 'INDIVIDUAL'
+                )
+                OR EXISTS (
+                    SELECT 1 FROM bookings b
+                    JOIN lesson_sessions ls ON ls.id = b.lesson_session_id
+                    WHERE b.client_id = c.id AND ls.type <> 'INDIVIDUAL' AND b.status <> 'CANCELLED_ON_TIME'
+                )
+            ) AS has_group_classes
         FROM clients c
         {where_clause}
         ORDER BY c.last_name, c.first_name;
@@ -241,6 +290,7 @@ def create_client(
         raise HTTPException(status_code=400, detail="Nieprawidłowy poziom zaawansowania")
     if client.status not in VALID_CLIENT_STATUSES:
         raise HTTPException(status_code=400, detail="Nieprawidłowy status kursanta")
+    validate_birth_date(client.birth_date)
 
     if client.create_portal_account:
         if not client.email or not client.email.strip():
@@ -312,6 +362,7 @@ def update_client(
         raise HTTPException(status_code=400, detail="Nieprawidłowy poziom zaawansowania")
     if data.status is not None and data.status not in VALID_CLIENT_STATUSES:
         raise HTTPException(status_code=400, detail="Nieprawidłowy status kursanta")
+    validate_birth_date(data.birth_date)
 
     updates = []
     params: list = []
@@ -349,6 +400,38 @@ def update_client(
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, params)
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
+                conn.commit()
+                row["id"] = str(row["id"])
+                row["user_id"] = str(row["user_id"]) if row["user_id"] else None
+                return row
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator klienta.")
+
+
+@router.patch("/clients/{client_id}/notes")
+def update_client_notes(
+    client_id: str,
+    data: ClientNotesUpdate,
+    _user: dict = Depends(require_roles("INSTRUCTOR", "RECEPTION", "ADMIN")),
+):
+    cleaned = data.notes.strip() if data.notes else None
+    if cleaned == "":
+        cleaned = None
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE clients
+                    SET notes = %s
+                    WHERE id = %s
+                    RETURNING id, user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes;
+                    """,
+                    (cleaned, client_id),
+                )
                 row = cur.fetchone()
                 if not row:
                     raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")

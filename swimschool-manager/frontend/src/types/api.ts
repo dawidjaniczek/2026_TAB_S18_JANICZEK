@@ -44,6 +44,10 @@ export interface ClientItem {
   has_portal_account?: boolean;
   guardians_count?: number;
   active_passes_count?: number;
+  active_pass_valid_until?: string | null;
+  latest_pass_valid_until?: string | null;
+  has_individual_classes?: boolean;
+  has_group_classes?: boolean;
 }
 
 export interface ClientCreatePayload {
@@ -100,6 +104,7 @@ export interface PassItem {
   valid_from: string;
   valid_until: string;
   status: PassStatus;
+  lesson_category?: "INDIVIDUAL" | "GROUP" | "UNSPECIFIED";
 }
 
 export interface PassCreatePayload {

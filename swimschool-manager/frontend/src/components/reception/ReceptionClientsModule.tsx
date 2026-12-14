@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type {
   ClientDetails,
@@ -15,7 +15,9 @@ import {
   MEMBERSHIP_STATUS_LABELS,
   SKILL_LEVEL_LABELS,
   statusBadgeClass,
+  validateBirthDate,
 } from "../../utils/labels";
+import { BirthDateInput } from "../BirthDateInput";
 
 export function ReceptionClientsModule() {
   const [clients, setClients] = useState<ClientItem[]>([]);
@@ -28,6 +30,8 @@ export function ReceptionClientsModule() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
+  const [birthDateError, setBirthDateError] = useState<string | null>(null);
+  const birthDateInputRef = useRef<HTMLInputElement>(null);
   const [newClient, setNewClient] = useState({
     first_name: "",
     last_name: "",
@@ -116,8 +120,19 @@ export function ReceptionClientsModule() {
 
   async function handleCreateClient(e: FormEvent) {
     e.preventDefault();
+    const dateValidationError = validateBirthDate(
+      newClient.birth_date,
+      birthDateInputRef.current?.validity.badInput ?? false
+    );
+    if (dateValidationError) {
+      setBirthDateError(dateValidationError);
+      setError(dateValidationError);
+      return;
+    }
+
     try {
       setError(null);
+      setBirthDateError(null);
       setNotice(null);
       await api.createClient({
         first_name: newClient.first_name,
@@ -131,6 +146,7 @@ export function ReceptionClientsModule() {
         portal_password: newClient.create_portal_account ? newClient.portal_password : undefined,
       });
       setShowCreate(false);
+      setBirthDateError(null);
       setNewClient({
         first_name: "",
         last_name: "",
@@ -152,6 +168,11 @@ export function ReceptionClientsModule() {
   async function handleUpdateClient(e: FormEvent) {
     e.preventDefault();
     if (!selected) return;
+    const dateValidationError = validateBirthDate(editData.birth_date);
+    if (dateValidationError) {
+      setError(dateValidationError);
+      return;
+    }
     try {
       setError(null);
       setNotice(null);
@@ -257,7 +278,11 @@ export function ReceptionClientsModule() {
           </div>
           <button
             className="btn btn-primary"
-            onClick={() => setShowCreate((prev) => !prev)}
+            onClick={() => {
+              setBirthDateError(null);
+              setError(null);
+              setShowCreate((prev) => !prev);
+            }}
           >
             {showCreate ? "Zamknij formularz" : "+ Dodaj kursanta"}
           </button>
@@ -308,11 +333,16 @@ export function ReceptionClientsModule() {
               </div>
               <div className="form-field">
                 <label>Data urodzenia</label>
-                <input
+                <BirthDateInput
+                  inputRef={birthDateInputRef}
                   className="input"
-                  type="date"
                   value={newClient.birth_date}
-                  onChange={(e) => setNewClient({ ...newClient, birth_date: e.target.value })}
+                  error={birthDateError}
+                  onValueChange={(value) =>
+                    setNewClient({ ...newClient, birth_date: value })
+                  }
+                  onErrorChange={setBirthDateError}
+                  onInvalidSubmit={setError}
                 />
               </div>
               <div className="form-field">

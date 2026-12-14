@@ -50,6 +50,38 @@ function getStoredToken(): string | null {
   }
 }
 
+interface ValidationErrorEntry {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+function extractErrorMessage(errorData: unknown, fallback: string): string {
+  if (!errorData || typeof errorData !== "object" || !("detail" in errorData)) {
+    return fallback;
+  }
+  const detail = (errorData as { detail?: unknown }).detail;
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as ValidationErrorEntry;
+    if (Array.isArray(first?.loc) && first.loc.includes("birth_date")) {
+      return "Nieprawidłowa data urodzenia. Podaj prawidłową datę (od 01.01.1900 do dzisiaj).";
+    }
+    const messages = detail
+      .map((item) =>
+        item && typeof item === "object" && "msg" in item && typeof item.msg === "string"
+          ? item.msg
+          : null
+      )
+      .filter((msg): msg is string => Boolean(msg));
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
+  }
+  return fallback;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const token = getStoredToken();
   const response = await fetch(`${API_URL}${path}`, {
@@ -63,7 +95,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
-    throw new Error(errorData?.detail ?? `Błąd API (${response.status})`);
+    throw new Error(extractErrorMessage(errorData, `Błąd API (${response.status})`));
   }
 
   return response.json() as Promise<T>;
@@ -83,7 +115,10 @@ async function uploadBinaryFile<T>(url: string, file: File): Promise<T> {
   if (!response.ok) {
     const errorData = await response.json().catch(() => null);
     throw new Error(
-      errorData?.detail ?? `Nie udało się wgrać pliku (${response.status})`
+      extractErrorMessage(
+        errorData,
+        `Nie udało się wgrać pliku (${response.status})`
+      )
     );
   }
 
@@ -152,6 +187,12 @@ export const api = {
     request<ClientItem>(`/api/clients/${clientId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+
+  updateClientNotes: (clientId: string, notes: string | null) =>
+    request<ClientItem>(`/api/clients/${clientId}/notes`, {
+      method: "PATCH",
+      body: JSON.stringify({ notes }),
     }),
 
   deleteClient: (clientId: string) =>
@@ -348,10 +389,21 @@ export const api = {
     }),
 
   // Passes
-  getPasses: (params?: { client_id?: string; status?: string }) => {
+  getPasses: (params?: {
+    client_id?: string;
+    status?: string;
+    search?: string;
+    lesson_category?: string;
+    low_lessons?: boolean;
+    expiring_soon?: boolean;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.client_id) qs.set("client_id", params.client_id);
     if (params?.status) qs.set("status", params.status);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.lesson_category) qs.set("lesson_category", params.lesson_category);
+    if (params?.low_lessons) qs.set("low_lessons", "true");
+    if (params?.expiring_soon) qs.set("expiring_soon", "true");
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<PassItem[]>(`/api/passes${suffix}`);
   },
