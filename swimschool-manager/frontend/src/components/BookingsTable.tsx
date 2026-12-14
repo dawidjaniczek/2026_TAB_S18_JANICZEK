@@ -13,7 +13,7 @@ export function BookingsTable() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadBookings() {
+  async function reloadBookings() {
     try {
       setLoading(true);
       setError(null);
@@ -27,20 +27,43 @@ export function BookingsTable() {
   }
 
   useEffect(() => {
-    loadBookings();
+    let active = true;
+    api
+      .getBookings()
+      .then((data) => {
+        if (active) {
+          setBookings(data);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Błąd pobierania danych"
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleAttend(bookingId: string) {
     try {
       await api.markAttended(bookingId);
-      await loadBookings();
+      await reloadBookings();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Nie udało się zapisać obecności");
+      alert(
+        err instanceof Error ? err.message : "Nie udało się zapisać obecności"
+      );
     }
   }
 
-  if (loading) return <p className="muted-text">Ładowanie rezerwacji...</p>;
-  if (error) return <p className="error-banner">{error}</p>;
+  if (loading) return <p className="panel-muted">Ładowanie rezerwacji...</p>;
+  if (error) return <p className="panel-error">{error}</p>;
 
   return (
     <div className="table-wrap">
@@ -56,29 +79,42 @@ export function BookingsTable() {
           </tr>
         </thead>
         <tbody>
-          {bookings.map((b) => (
-            <tr key={b.id}>
-              <td><strong>{b.client_name}</strong></td>
-              <td>{formatDateTime(b.start_time)}</td>
-              <td>{LESSON_TYPE_LABELS[b.lesson_type] ?? b.lesson_type}</td>
-              <td>{b.pass_counter}</td>
-              <td>
-                <span className={statusBadgeClass(b.status)}>
-                  {BOOKING_STATUS_LABELS[b.status] ?? b.status}
-                </span>
-              </td>
-              <td>
-                {(b.status === "BOOKED" || b.status === "RESCHEDULED") && (
-                  <button
-                    className="btn btn-primary btn-sm"
-                    onClick={() => handleAttend(b.id)}
-                  >
-                    Potwierdź obecność
-                  </button>
-                )}
+          {bookings.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="empty-cell">
+                Brak rezerwacji w bazie danych.
               </td>
             </tr>
-          ))}
+          ) : (
+            bookings.map((b) => (
+              <tr key={b.id}>
+                <td>
+                  <strong>{b.client_name}</strong>
+                </td>
+                <td>{formatDateTime(b.start_time)}</td>
+                <td>{LESSON_TYPE_LABELS[b.lesson_type] ?? b.lesson_type}</td>
+                <td>{b.pass_counter}</td>
+                <td>
+                  <span className={statusBadgeClass(b.status)}>
+                    {BOOKING_STATUS_LABELS[b.status] ?? b.status}
+                  </span>
+                </td>
+                <td>
+                  {b.status === "BOOKED" || b.status === "RESCHEDULED" ? (
+                    <button
+                      type="button"
+                      className="secondary-action"
+                      onClick={() => handleAttend(b.id)}
+                    >
+                      Potwierdź obecność
+                    </button>
+                  ) : (
+                    <span className="panel-muted">—</span>
+                  )}
+                </td>
+              </tr>
+            ))
+          )}
         </tbody>
       </table>
     </div>

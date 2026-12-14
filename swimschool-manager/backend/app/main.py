@@ -3,7 +3,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db import get_connection
 from app.migrations import ensure_schema_and_seed
-from app.routers import auth, bookings, client_portal, clients, contracts, passes, schedule
+from app.routers import (
+    auth,
+    bookings,
+    client_portal,
+    clients,
+    contracts,
+    groups,
+    instructors,
+    passes,
+    schedule,
+)
 
 
 @asynccontextmanager
@@ -25,6 +35,8 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(clients.router)
+app.include_router(instructors.router)
+app.include_router(groups.router)
 app.include_router(schedule.router)
 app.include_router(bookings.router)
 app.include_router(passes.router)

@@ -1,7 +1,7 @@
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from psycopg.errors import UniqueViolation
+from psycopg.errors import InvalidTextRepresentation, UniqueViolation
 from pydantic import BaseModel
 from app.core.security import hash_password
 from app.db import get_connection
@@ -9,6 +9,8 @@ from app.dependencies import require_roles
 
 router = APIRouter(prefix="/api", tags=["Clients & Guardians"])
 
+SkillLevel = Literal["BEGINNER", "INTERMEDIATE", "ADVANCED"]
+ClientStatus = Literal["ACTIVE", "INACTIVE", "SUSPENDED"]
 VALID_SKILL_LEVELS = {"BEGINNER", "INTERMEDIATE", "ADVANCED"}
 VALID_CLIENT_STATUSES = {"ACTIVE", "INACTIVE", "SUSPENDED"}
 VALID_MEMBERSHIP_STATUSES = {"WAITLISTED", "ACTIVE", "RESIGNED", "COMPLETED"}
@@ -20,7 +22,8 @@ class ClientCreate(BaseModel):
     phone: str
     email: Optional[str] = None
     birth_date: Optional[date] = None
-    skill_level: str = "BEGINNER"
+    skill_level: SkillLevel = "BEGINNER"
+    status: ClientStatus = "ACTIVE"
     notes: Optional[str] = None
     create_portal_account: bool = False
     portal_password: Optional[str] = None
@@ -32,8 +35,8 @@ class ClientUpdate(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     birth_date: Optional[date] = None
-    skill_level: Optional[str] = None
-    status: Optional[str] = None
+    skill_level: Optional[SkillLevel] = None
+    status: Optional[ClientStatus] = None
     notes: Optional[str] = None
 
 
@@ -65,6 +68,9 @@ def list_clients(
     status: Optional[str] = Query(default=None),
     _user: dict = Depends(require_roles("RECEPTION", "ADMIN", "INSTRUCTOR")),
 ):
+    if status and status not in VALID_CLIENT_STATUSES:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy status kursanta")
+
     conditions = []
     params: list = []
     if status:
@@ -120,103 +126,110 @@ def get_client_details(
     client_id: str,
     _user: dict = Depends(require_roles("RECEPTION", "ADMIN", "INSTRUCTOR")),
 ):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes
-                FROM clients
-                WHERE id = %s;
-                """,
-                (client_id,),
-            )
-            client = cur.fetchone()
-            if not client:
-                raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
-            client["id"] = str(client["id"])
-            client["user_id"] = str(client["user_id"]) if client["user_id"] else None
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes
+                    FROM clients
+                    WHERE id = %s;
+                    """,
+                    (client_id,),
+                )
+                client = cur.fetchone()
+                if not client:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
+                client["id"] = str(client["id"])
+                client["user_id"] = str(client["user_id"]) if client["user_id"] else None
 
-            cur.execute(
-                """
-                SELECT g.id, g.first_name, g.last_name, g.phone, g.email
-                FROM guardians g
-                JOIN client_guardians cg ON cg.guardians_id = g.id
-                WHERE cg.client_id = %s
-                ORDER BY g.last_name, g.first_name;
-                """,
-                (client_id,),
-            )
-            guardians = cur.fetchall()
-            for g in guardians:
-                g["id"] = str(g["id"])
+                cur.execute(
+                    """
+                    SELECT g.id, g.first_name, g.last_name, g.phone, g.email
+                    FROM guardians g
+                    JOIN client_guardians cg ON cg.guardians_id = g.id
+                    WHERE cg.client_id = %s
+                    ORDER BY g.last_name, g.first_name;
+                    """,
+                    (client_id,),
+                )
+                guardians = cur.fetchall()
+                for g in guardians:
+                    g["id"] = str(g["id"])
 
-            cur.execute(
-                """
-                SELECT
-                    gm.id,
-                    gm.swim_group_id,
-                    sg.name AS group_name,
-                    sg.target_skill_level,
-                    gm.joined_at,
-                    gm.left_at,
-                    gm.status
-                FROM group_memberships gm
-                JOIN swim_groups sg ON sg.id = gm.swim_group_id
-                WHERE gm.client_id = %s
-                ORDER BY gm.joined_at DESC;
-                """,
-                (client_id,),
-            )
-            memberships = cur.fetchall()
-            for m in memberships:
-                m["id"] = str(m["id"])
-                m["swim_group_id"] = str(m["swim_group_id"])
+                cur.execute(
+                    """
+                    SELECT
+                        gm.id,
+                        gm.swim_group_id,
+                        sg.name AS group_name,
+                        sg.target_skill_level,
+                        gm.joined_at,
+                        gm.left_at,
+                        gm.status
+                    FROM group_memberships gm
+                    JOIN swim_groups sg ON sg.id = gm.swim_group_id
+                    WHERE gm.client_id = %s
+                    ORDER BY gm.joined_at DESC;
+                    """,
+                    (client_id,),
+                )
+                memberships = cur.fetchall()
+                for m in memberships:
+                    m["id"] = str(m["id"])
+                    m["swim_group_id"] = str(m["swim_group_id"])
 
-            cur.execute(
-                """
-                SELECT id, total_lessons, used_lessons,
-                       used_lessons || '/' || total_lessons AS counter,
-                       valid_from, valid_until, status
-                FROM passes
-                WHERE client_id = %s
-                ORDER BY valid_until DESC;
-                """,
-                (client_id,),
-            )
-            passes = cur.fetchall()
-            for p in passes:
-                p["id"] = str(p["id"])
+                cur.execute(
+                    """
+                    SELECT id, client_id, total_lessons, used_lessons,
+                           (total_lessons - used_lessons) AS remaining_lessons,
+                           used_lessons || '/' || total_lessons AS counter,
+                           valid_from, valid_until, status
+                    FROM passes
+                    WHERE client_id = %s
+                    ORDER BY valid_until DESC;
+                    """,
+                    (client_id,),
+                )
+                passes = cur.fetchall()
+                for p in passes:
+                    p["id"] = str(p["id"])
+                    p["client_id"] = str(p["client_id"])
 
-            cur.execute(
-                """
-                SELECT
-                    cd.id,
-                    cd.title,
-                    cd.template_url,
-                    cd.signed_file_url,
-                    cd.is_signed,
-                    cd.generated_at,
-                    cd.guardian_id,
-                    g.first_name || ' ' || g.last_name AS guardian_name
-                FROM contract_documents cd
-                LEFT JOIN guardians g ON g.id = cd.guardian_id
-                WHERE cd.client_id = %s
-                ORDER BY cd.generated_at DESC;
-                """,
-                (client_id,),
-            )
-            contracts = cur.fetchall()
-            for ct in contracts:
-                ct["id"] = str(ct["id"])
-                ct["guardian_id"] = str(ct["guardian_id"]) if ct["guardian_id"] else None
+                cur.execute(
+                    """
+                    SELECT
+                        cd.id,
+                        cd.client_id,
+                        cd.title,
+                        cd.template_url,
+                        cd.signed_file_url,
+                        cd.is_signed,
+                        cd.generated_at,
+                        cd.guardian_id,
+                        g.first_name || ' ' || g.last_name AS guardian_name
+                    FROM contract_documents cd
+                    LEFT JOIN guardians g ON g.id = cd.guardian_id
+                    WHERE cd.client_id = %s
+                    ORDER BY cd.generated_at DESC;
+                    """,
+                    (client_id,),
+                )
+                contracts = cur.fetchall()
+                for ct in contracts:
+                    ct["id"] = str(ct["id"])
+                    ct["client_id"] = str(ct["client_id"])
+                    ct["guardian_id"] = str(ct["guardian_id"]) if ct["guardian_id"] else None
 
-    return {
-        **client,
-        "guardians": guardians,
-        "memberships": memberships,
-        "passes": passes,
-        "contracts": contracts,
-    }
+        return {
+            **client,
+            "guardians": guardians,
+            "memberships": memberships,
+            "passes": passes,
+            "contracts": contracts,
+        }
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator klienta.")
 
 
 @router.post("/clients", status_code=201)
@@ -226,12 +239,20 @@ def create_client(
 ):
     if client.skill_level not in VALID_SKILL_LEVELS:
         raise HTTPException(status_code=400, detail="Nieprawidłowy poziom zaawansowania")
+    if client.status not in VALID_CLIENT_STATUSES:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy status kursanta")
 
     if client.create_portal_account:
         if not client.email or not client.email.strip():
-            raise HTTPException(status_code=400, detail="Adres e-mail jest wymagany do utworzenia konta portalu")
+            raise HTTPException(
+                status_code=400,
+                detail="Adres e-mail jest wymagany do utworzenia konta portalu",
+            )
         if not client.portal_password or len(client.portal_password) < 6:
-            raise HTTPException(status_code=400, detail="Hasło do portalu musi mieć co najmniej 6 znaków")
+            raise HTTPException(
+                status_code=400,
+                detail="Hasło do portalu musi mieć co najmniej 6 znaków",
+            )
 
     try:
         with get_connection() as conn:
@@ -256,8 +277,8 @@ def create_client(
 
                 cur.execute(
                     """
-                    INSERT INTO clients (user_id, first_name, last_name, email, phone, birth_date, skill_level, notes)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO clients (user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING id, user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes;
                     """,
                     (
@@ -268,6 +289,7 @@ def create_client(
                         client.phone.strip(),
                         client.birth_date,
                         client.skill_level,
+                        client.status,
                         client.notes.strip() if client.notes else None,
                     ),
                 )
@@ -294,7 +316,16 @@ def update_client(
     updates = []
     params: list = []
     payload = data.model_dump(exclude_unset=True)
-    for col in ("first_name", "last_name", "phone", "email", "birth_date", "skill_level", "status", "notes"):
+    for col in (
+        "first_name",
+        "last_name",
+        "phone",
+        "email",
+        "birth_date",
+        "skill_level",
+        "status",
+        "notes",
+    ):
         if col in payload:
             val = payload[col]
             if isinstance(val, str):
@@ -314,16 +345,40 @@ def update_client(
         WHERE id = %s
         RETURNING id, user_id, first_name, last_name, email, phone, birth_date, skill_level, status, notes;
     """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            row = cur.fetchone()
-            if not row:
-                raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
-            conn.commit()
-            row["id"] = str(row["id"])
-            row["user_id"] = str(row["user_id"]) if row["user_id"] else None
-            return row
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
+                conn.commit()
+                row["id"] = str(row["id"])
+                row["user_id"] = str(row["user_id"]) if row["user_id"] else None
+                return row
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator klienta.")
+
+
+@router.delete("/clients/{client_id}")
+def delete_client(
+    client_id: str,
+    _user: dict = Depends(require_roles("ADMIN")),
+):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM clients WHERE id = %s RETURNING id;",
+                    (client_id,),
+                )
+                deleted = cur.fetchone()
+                if not deleted:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono klienta.")
+                conn.commit()
+                return {"deleted": True, "id": str(deleted["id"])}
+    except InvalidTextRepresentation:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy identyfikator klienta.")
 
 
 @router.post("/clients/{client_id}/portal-account", status_code=201)
@@ -405,7 +460,10 @@ def add_guardian_to_client(
                 raise HTTPException(status_code=404, detail="Nie znaleziono kursanta")
 
             if data.guardian_id:
-                cur.execute("SELECT id, first_name, last_name, phone, email FROM guardians WHERE id = %s;", (data.guardian_id,))
+                cur.execute(
+                    "SELECT id, first_name, last_name, phone, email FROM guardians WHERE id = %s;",
+                    (data.guardian_id,),
+                )
                 guardian = cur.fetchone()
                 if not guardian:
                     raise HTTPException(status_code=404, detail="Nie znaleziono opiekuna")
@@ -490,7 +548,10 @@ def enroll_client_in_group(
                 (client_id, data.swim_group_id),
             )
             if cur.fetchone():
-                raise HTTPException(status_code=409, detail="Kursant jest już zapisany lub na liście rezerwowej tej grupy")
+                raise HTTPException(
+                    status_code=409,
+                    detail="Kursant jest już zapisany lub na liście rezerwowej tej grupy",
+                )
 
             if data.status == "ACTIVE" and group["max_participants"] is not None:
                 cur.execute(
@@ -503,7 +564,10 @@ def enroll_client_in_group(
                 )
                 active_cnt = cur.fetchone()["cnt"]
                 if active_cnt >= group["max_participants"]:
-                    raise HTTPException(status_code=409, detail="Brak wolnych miejsc w grupie (możesz zapisać na listę WAITLISTED)")
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Brak wolnych miejsc w grupie (możesz zapisać na listę WAITLISTED)",
+                    )
 
             cur.execute(
                 """

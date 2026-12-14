@@ -1,20 +1,39 @@
 import type {
   AuthUser,
+  BookingCreatePayload,
   BookingItem,
+  BookingStatus,
   ClientBookingItem,
+  ClientCreatePayload,
   ClientDetails,
   ClientItem,
   ClientProfile,
   ClientSchoolInfo,
-  ClientStatus,
+  ClientUpdatePayload,
+  ContractCreatePayload,
   ContractItem,
+  ContractUpdatePayload,
   FacilityItem,
+  GroupCreatePayload,
   GroupItem,
+  GroupUpdatePayload,
   GuardianItem,
+  InstructorCreatePayload,
+  InstructorItem,
+  InstructorQualificationItem,
+  InstructorSkillItem,
+  InstructorUpdatePayload,
   MembershipStatus,
+  PassAttendedLessonItem,
+  PassCreatePayload,
   PassItem,
+  PassUpdatePayload,
+  QualificationCreatePayload,
+  QualificationUpdatePayload,
+  SessionCreatePayload,
+  SessionCreateResponse,
   SessionItem,
-  SkillLevel,
+  SessionReschedulePayload,
 } from "../types/api";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -50,6 +69,53 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function uploadBinaryFile<T>(url: string, file: File): Promise<T> {
+  const token = getStoredToken();
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(
+      errorData?.detail ?? `Nie udało się wgrać pliku (${response.status})`
+    );
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function downloadBinaryFile(
+  url: string,
+  fallbackName: string
+): Promise<void> {
+  const token = getStoredToken();
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(
+      errorData?.detail ?? `Nie udało się pobrać pliku (${response.status})`
+    );
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export const api = {
   // Auth
   login: (email: string, password: string) =>
@@ -64,12 +130,7 @@ export const api = {
       body: JSON.stringify({ current_password, new_password }),
     }),
 
-  // Shared dictionaries & schedule
-  getFacilities: () => request<FacilityItem[]>("/api/facilities"),
-  getGroups: () => request<GroupItem[]>("/api/groups"),
-  getSessions: () => request<SessionItem[]>("/api/sessions"),
-
-  // Reception: Clients & Guardians & Memberships
+  // Clients & Guardians & Memberships
   getClients: (params?: { search?: string; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.search) qs.set("search", params.search);
@@ -81,38 +142,21 @@ export const api = {
   getClientDetails: (clientId: string) =>
     request<ClientDetails>(`/api/clients/${clientId}`),
 
-  createClient: (data: {
-    first_name: string;
-    last_name: string;
-    phone: string;
-    email?: string | null;
-    birth_date?: string | null;
-    skill_level: SkillLevel;
-    notes?: string | null;
-    create_portal_account?: boolean;
-    portal_password?: string;
-  }) =>
+  createClient: (payload: ClientCreatePayload) =>
     request<ClientItem>("/api/clients", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     }),
 
-  updateClient: (
-    clientId: string,
-    data: Partial<{
-      first_name: string;
-      last_name: string;
-      phone: string;
-      email: string | null;
-      birth_date: string | null;
-      skill_level: SkillLevel;
-      status: ClientStatus;
-      notes: string | null;
-    }>
-  ) =>
+  updateClient: (clientId: string, payload: ClientUpdatePayload) =>
     request<ClientItem>(`/api/clients/${clientId}`, {
       method: "PATCH",
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
+    }),
+
+  deleteClient: (clientId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/clients/${clientId}`, {
+      method: "DELETE",
     }),
 
   createClientPortalAccount: (clientId: string, email: string, password: string) =>
@@ -142,55 +186,168 @@ export const api = {
       method: "DELETE",
     }),
 
-  enrollClientInGroup: (clientId: string, swim_group_id: string, status: "ACTIVE" | "WAITLISTED") =>
+  enrollClientInGroup: (
+    clientId: string,
+    swim_group_id: string,
+    status: "ACTIVE" | "WAITLISTED"
+  ) =>
     request(`/api/clients/${clientId}/memberships`, {
       method: "POST",
       body: JSON.stringify({ swim_group_id, status }),
     }),
 
-  updateMembershipStatus: (clientId: string, membershipId: string, status: MembershipStatus) =>
+  updateMembershipStatus: (
+    clientId: string,
+    membershipId: string,
+    status: MembershipStatus
+  ) =>
     request(`/api/clients/${clientId}/memberships/${membershipId}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
 
-  // Reception: Bookings
-  getBookings: (params?: { status?: string; client_id?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.status) qs.set("status", params.status);
-    if (params?.client_id) qs.set("client_id", params.client_id);
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return request<BookingItem[]>(`/api/bookings${suffix}`);
-  },
+  // Facilities & Instructors & Qualifications
+  getFacilities: () => request<FacilityItem[]>("/api/facilities"),
 
-  createBooking: (data: { client_id: string; lesson_session_id: string; pass_id?: string | null }) =>
-    request<BookingItem>("/api/bookings", {
+  getInstructors: () => request<InstructorItem[]>("/api/instructors"),
+
+  createInstructor: (payload: InstructorCreatePayload) =>
+    request<InstructorItem>("/api/instructors", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     }),
 
-  markAttended: (bookingId: string) =>
-    request<{ booking_id: string; status: string }>(`/api/bookings/${bookingId}/attend`, {
+  updateInstructor: (instructorId: string, payload: InstructorUpdatePayload) =>
+    request<InstructorItem>(`/api/instructors/${instructorId}`, {
       method: "PATCH",
+      body: JSON.stringify(payload),
     }),
 
-  markNoShow: (bookingId: string) =>
-    request<{ booking_id: string; status: string }>(`/api/bookings/${bookingId}/no-show`, {
+  deleteInstructor: (instructorId: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/instructors/${instructorId}`,
+      {
+        method: "DELETE",
+      }
+    ),
+
+  getInstructorSkills: () =>
+    request<InstructorSkillItem[]>("/api/instructors/skills"),
+
+  getInstructorQualifications: (instructorId: string) =>
+    request<InstructorQualificationItem[]>(
+      `/api/instructors/${instructorId}/qualifications`
+    ),
+
+  createInstructorQualification: (
+    instructorId: string,
+    payload: QualificationCreatePayload
+  ) =>
+    request<InstructorQualificationItem>(
+      `/api/instructors/${instructorId}/qualifications`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateInstructorQualification: (
+    qualId: string,
+    payload: QualificationUpdatePayload
+  ) =>
+    request<InstructorQualificationItem>(
+      `/api/instructors/qualifications/${qualId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteInstructorQualification: (qualId: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/api/instructors/qualifications/${qualId}`,
+      { method: "DELETE" }
+    ),
+
+  uploadQualificationFile: (qualId: string, file: File) =>
+    uploadBinaryFile<InstructorQualificationItem>(
+      `${API_URL}/api/instructors/qualifications/${qualId}/file?filename=${encodeURIComponent(file.name)}`,
+      file
+    ),
+
+  downloadQualificationFile: (
+    qualId: string,
+    fallbackName = "kwalifikacja.pdf"
+  ) =>
+    downloadBinaryFile(
+      `${API_URL}/api/instructors/qualifications/${qualId}/file`,
+      fallbackName
+    ),
+
+  // Groups
+  getGroups: () => request<GroupItem[]>("/api/groups"),
+
+  createGroup: (payload: GroupCreatePayload) =>
+    request<GroupItem>("/api/groups", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateGroup: (groupId: string, payload: GroupUpdatePayload) =>
+    request<GroupItem>(`/api/groups/${groupId}`, {
       method: "PATCH",
+      body: JSON.stringify(payload),
     }),
 
-  cancelBooking: (bookingId: string) =>
-    request<{ booking_id: string; status: string }>(`/api/bookings/${bookingId}/cancel`, {
+  deleteGroup: (groupId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/groups/${groupId}`, {
+      method: "DELETE",
+    }),
+
+  assignGroupInstructor: (groupId: string, instructorId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/instructors`, {
+      method: "POST",
+      body: JSON.stringify({ instructor_id: instructorId }),
+    }),
+
+  removeGroupInstructor: (groupId: string, instructorId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/instructors/${instructorId}`, {
+      method: "DELETE",
+    }),
+
+  addGroupMember: (groupId: string, clientId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ client_id: clientId }),
+    }),
+
+  removeGroupMember: (groupId: string, clientId: string) =>
+    request<GroupItem>(`/api/groups/${groupId}/members/${clientId}`, {
+      method: "DELETE",
+    }),
+
+  // Sessions
+  getSessions: () => request<SessionItem[]>("/api/sessions"),
+
+  createSession: (payload: SessionCreatePayload) =>
+    request<SessionCreateResponse>("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  cancelSession: (sessionId: string, isCancelled = true) =>
+    request<SessionItem>(`/api/sessions/${sessionId}/cancel`, {
       method: "PATCH",
+      body: JSON.stringify({ is_cancelled: isCancelled }),
     }),
 
-  rescheduleBooking: (bookingId: string, new_lesson_session_id: string) =>
-    request(`/api/bookings/${bookingId}/reschedule`, {
+  rescheduleSession: (sessionId: string, payload: SessionReschedulePayload) =>
+    request<SessionItem>(`/api/sessions/${sessionId}/reschedule`, {
       method: "PATCH",
-      body: JSON.stringify({ new_lesson_session_id }),
+      body: JSON.stringify(payload),
     }),
 
-  // Reception: Passes
+  // Passes
   getPasses: (params?: { client_id?: string; status?: string }) => {
     const qs = new URLSearchParams();
     if (params?.client_id) qs.set("client_id", params.client_id);
@@ -213,6 +370,18 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  createClientPass: (clientId: string, payload: PassCreatePayload) =>
+    request<PassItem>(`/api/clients/${clientId}/passes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updatePass: (passId: string, payload: PassUpdatePayload) =>
+    request<PassItem>(`/api/passes/${passId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   freezePass: (passId: string, freeze: boolean, extend_days = 0) =>
     request<PassItem>(`/api/passes/${passId}/freeze`, {
       method: "PATCH",
@@ -225,7 +394,15 @@ export const api = {
       body: JSON.stringify({ new_valid_until }),
     }),
 
-  // Reception: Contracts
+  getPassAttendedLessons: (passId: string) =>
+    request<PassAttendedLessonItem[]>(`/api/passes/${passId}/lessons`),
+
+  deletePass: (passId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/passes/${passId}`, {
+      method: "DELETE",
+    }),
+
+  // Contracts
   getContracts: (params?: { client_id?: string; is_signed?: boolean }) => {
     const qs = new URLSearchParams();
     if (params?.client_id) qs.set("client_id", params.client_id);
@@ -233,6 +410,9 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<ContractItem[]>(`/api/contracts${suffix}`);
   },
+
+  getClientContracts: (clientId: string) =>
+    request<ContractItem[]>(`/api/clients/${clientId}/contracts`),
 
   createContract: (data: {
     client_id: string;
@@ -245,14 +425,92 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  createClientContract: (clientId: string, payload: ContractCreatePayload) =>
+    request<ContractItem>(`/api/clients/${clientId}/contracts`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateContract: (contractId: string, payload: ContractUpdatePayload) =>
+    request<ContractItem>(`/api/contracts/${contractId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   signContract: (contractId: string, signed_file_url: string) =>
     request<ContractItem>(`/api/contracts/${contractId}/sign`, {
       method: "PATCH",
       body: JSON.stringify({ signed_file_url }),
     }),
 
+  uploadContractFile: (contractId: string, file: File) =>
+    uploadBinaryFile<ContractItem>(
+      `${API_URL}/api/contracts/${contractId}/file?filename=${encodeURIComponent(file.name)}`,
+      file
+    ),
+
+  downloadContractFile: (contractId: string, fallbackName = "umowa.pdf") =>
+    downloadBinaryFile(
+      `${API_URL}/api/contracts/${contractId}/file`,
+      fallbackName
+    ),
+
   deleteContract: (contractId: string) =>
-    request<{ status: string }>(`/api/contracts/${contractId}`, {
+    request<{ deleted?: boolean; status?: string; id?: string }>(
+      `/api/contracts/${contractId}`,
+      { method: "DELETE" }
+    ),
+
+  // Bookings
+  getBookings: (params?: { status?: string; client_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.client_id) qs.set("client_id", params.client_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<BookingItem[]>(`/api/bookings${suffix}`);
+  },
+
+  createBooking: (payload: BookingCreatePayload) =>
+    request<BookingItem>("/api/bookings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  markAttended: (bookingId: string) =>
+    request<{ booking_id: string; status: string }>(
+      `/api/bookings/${bookingId}/attend`,
+      { method: "PATCH" }
+    ),
+
+  markNoShow: (bookingId: string) =>
+    request<{ booking_id: string; status: string }>(
+      `/api/bookings/${bookingId}/no-show`,
+      { method: "PATCH" }
+    ),
+
+  cancelBooking: (bookingId: string) =>
+    request<{ booking_id: string; status: string }>(
+      `/api/bookings/${bookingId}/cancel`,
+      { method: "PATCH" }
+    ),
+
+  rescheduleBooking: (bookingId: string, new_lesson_session_id: string) =>
+    request(`/api/bookings/${bookingId}/reschedule`, {
+      method: "PATCH",
+      body: JSON.stringify({ new_lesson_session_id }),
+    }),
+
+  updateBookingStatus: (bookingId: string, status: BookingStatus) =>
+    request<{ booking_id: string; status: BookingStatus }>(
+      `/api/bookings/${bookingId}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      }
+    ),
+
+  deleteBooking: (bookingId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/bookings/${bookingId}`, {
       method: "DELETE",
     }),
 
@@ -267,7 +525,8 @@ export const api = {
 
   getMyBookings: () => request<ClientBookingItem[]>("/api/client/bookings"),
 
-  getClientAvailableSessions: () => request<SessionItem[]>("/api/client/sessions"),
+  getClientAvailableSessions: () =>
+    request<SessionItem[]>("/api/client/sessions"),
 
   createMyBooking: (lesson_session_id: string, pass_id?: string | null) =>
     request("/api/client/bookings", {
@@ -276,9 +535,10 @@ export const api = {
     }),
 
   cancelMyBooking: (bookingId: string) =>
-    request<{ booking_id: string; status: string }>(`/api/client/bookings/${bookingId}/cancel`, {
-      method: "PATCH",
-    }),
+    request<{ booking_id: string; status: string }>(
+      `/api/client/bookings/${bookingId}/cancel`,
+      { method: "PATCH" }
+    ),
 
   rescheduleMyBooking: (bookingId: string, new_lesson_session_id: string) =>
     request(`/api/client/bookings/${bookingId}/reschedule`, {

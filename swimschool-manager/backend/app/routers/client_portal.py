@@ -228,6 +228,9 @@ def get_available_sessions(current_user: dict = Depends(require_roles("USER"))):
     sql = """
         SELECT
             ls.id,
+            ls.instructor_id,
+            ls.facility_id,
+            ls.swim_group_id,
             ls.start_time,
             ls.duration_minutes,
             ls.type,
@@ -262,6 +265,10 @@ def get_available_sessions(current_user: dict = Depends(require_roles("USER"))):
             rows = cur.fetchall()
             for r in rows:
                 r["id"] = str(r["id"])
+                r["instructor_id"] = str(r["instructor_id"])
+                r["facility_id"] = str(r["facility_id"])
+                r["swim_group_id"] = str(r["swim_group_id"]) if r["swim_group_id"] else None
+                r["bookings"] = []
             return rows
 
 
@@ -274,14 +281,16 @@ def create_my_booking(
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
-                _validate_booking_inputs(cur, client_id, data.lesson_session_id, data.pass_id)
+                effective_pass_id = _validate_booking_inputs(
+                    cur, client_id, data.lesson_session_id, data.pass_id
+                )
                 cur.execute(
                     """
                     INSERT INTO bookings (client_id, lesson_session_id, pass_id)
                     VALUES (%s, %s, %s)
                     RETURNING id, client_id, lesson_session_id, pass_id, booked_at, status;
                     """,
-                    (client_id, data.lesson_session_id, data.pass_id),
+                    (client_id, data.lesson_session_id, effective_pass_id),
                 )
                 row = cur.fetchone()
                 conn.commit()
@@ -398,6 +407,10 @@ def get_my_passes(current_user: dict = Depends(require_roles("USER"))):
             rows = cur.fetchall()
             for r in rows:
                 r["id"] = str(r["id"])
+                r["instructor_id"] = str(r["instructor_id"])
+                r["facility_id"] = str(r["facility_id"])
+                r["swim_group_id"] = str(r["swim_group_id"]) if r["swim_group_id"] else None
+                r["bookings"] = []
             return rows
 
 
@@ -429,6 +442,10 @@ def get_my_contracts(current_user: dict = Depends(require_roles("USER"))):
             rows = cur.fetchall()
             for r in rows:
                 r["id"] = str(r["id"])
+                r["instructor_id"] = str(r["instructor_id"])
+                r["facility_id"] = str(r["facility_id"])
+                r["swim_group_id"] = str(r["swim_group_id"]) if r["swim_group_id"] else None
+                r["bookings"] = []
             return rows
 
 
