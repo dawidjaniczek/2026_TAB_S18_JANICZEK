@@ -51,6 +51,8 @@ Aktywacja środowiska wirtualnego:
 - Recepcja		recepcja@1.test	demo_hash_rec
 - Instruktor 1	inst1@1.test	demo_hash_inst1
 - Instruktor 2	inst2@1.test	demo_hash_inst2
+- Klient 1 (dziecko + opiekunowie)	klient1@1.test	demo_hash_klient1
+- Klient 3 (dorosły)	klient3@1.test	demo_hash_klient3
 
 ### Przydatne komendy :) 
 ```

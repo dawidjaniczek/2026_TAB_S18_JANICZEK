@@ -3,7 +3,9 @@ INSERT INTO "users" ("id", "email", "password_hash", "first_name", "last_name", 
 ('00000000-0000-0000-0000-000000000001', 'admin@1.test', 'demo_hash_admin', 'Adam', 'Kowalczyk', '500100101'),
 ('00000000-0000-0000-0000-000000000002', 'recepcja@1.test', 'demo_hash_rec', 'Ewa', 'Kamińska', '500100102'),
 ('00000000-0000-0000-0000-000000000011', 'inst1@1.test', 'demo_hash_inst1', 'Jan', 'Kowalski', '500200201'),
-('00000000-0000-0000-0000-000000000012', 'inst2@1.test', 'demo_hash_inst2', 'Marta', 'Zielińska', '500200202');
+('00000000-0000-0000-0000-000000000012', 'inst2@1.test', 'demo_hash_inst2', 'Marta', 'Zielińska', '500200202'),
+('00000000-0000-0000-0000-000000000021', 'klient1@1.test', 'demo_hash_klient1', 'Tomasz', 'Nowak', '500300301'),
+('00000000-0000-0000-0000-000000000023', 'klient3@1.test', 'demo_hash_klient3', 'Kamil', 'Wiśniewski', '500300302');
 
 INSERT INTO "staff_members" ("id", "staff_role") VALUES
 ('00000000-0000-0000-0000-000000000001', 'ADMIN'),
@@ -14,10 +16,10 @@ INSERT INTO "instructors" ("id") VALUES
 ('00000000-0000-0000-0000-000000000012');
 
 --2. Klienci (kursanci) i opiekunowie
-INSERT INTO "clients" ("id", "first_name", "last_name", "email", "phone", "birth_date", "skill_level", "status", "notes") VALUES
-('10000000-0000-0000-0000-000000000001', 'Tomasz', 'Nowak', 'klient1@1.test', '500300301', '2017-05-14', 'BEGINNER', 'ACTIVE', 'Oswajanie z wodą, preferuje zajęcia popołudniowe'),
-('10000000-0000-0000-0000-000000000002', 'Zofia', 'Nowak', NULL, '500300301', '2019-09-22', 'BEGINNER', 'ACTIVE', 'Kontakt przez opiekuna'),
-('10000000-0000-0000-0000-000000000003', 'Kamil', 'Wiśniewski', 'klient3@1.test', '500300302', '1998-03-10', 'INTERMEDIATE', 'ACTIVE', NULL);
+INSERT INTO "clients" ("id", "user_id", "first_name", "last_name", "email", "phone", "birth_date", "skill_level", "status", "notes") VALUES
+('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000021', 'Tomasz', 'Nowak', 'klient1@1.test', '500300301', '2017-05-14', 'BEGINNER', 'ACTIVE', 'Oswajanie z wodą, preferuje zajęcia popołudniowe'),
+('10000000-0000-0000-0000-000000000002', NULL, 'Zofia', 'Nowak', NULL, '500300301', '2019-09-22', 'BEGINNER', 'ACTIVE', 'Kontakt przez opiekuna'),
+('10000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000023', 'Kamil', 'Wiśniewski', 'klient3@1.test', '500300302', '1998-03-10', 'INTERMEDIATE', 'ACTIVE', NULL);
 
 INSERT INTO "guardians" ("id", "first_name", "last_name", "phone", "email") VALUES
 ('20000000-0000-0000-0000-000000000001', 'Anna', 'Nowak', '500300301', 'opiekun1@1.test'),
