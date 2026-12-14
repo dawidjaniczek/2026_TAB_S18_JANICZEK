@@ -70,6 +70,7 @@ CREATE TABLE "instructors" (
 
 CREATE TABLE "clients" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  "user_id" uuid UNIQUE,
   "first_name" varchar NOT NULL,
   "last_name" varchar NOT NULL,
   "email" varchar,
@@ -201,6 +202,7 @@ CREATE TABLE "contract_documents" (
 
 ALTER TABLE "staff_members" ADD FOREIGN KEY ("id") REFERENCES "users" ("id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 ALTER TABLE "instructors" ADD FOREIGN KEY ("id") REFERENCES "users" ("id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE "clients" ADD FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE SET NULL DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "client_guardians" ADD FOREIGN KEY ("client_id") REFERENCES "clients" ("id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 ALTER TABLE "client_guardians" ADD FOREIGN KEY ("guardians_id") REFERENCES "guardians" ("id") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE;

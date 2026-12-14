@@ -2,13 +2,24 @@ import { useState, type FormEvent } from 'react'
 import './App.css'
 import { api } from './api/client'
 import { BookingsTable } from './components/BookingsTable'
+import { ClientAccountModule } from './components/client/ClientAccountModule'
+import { ClientInfoModule } from './components/client/ClientInfoModule'
+import { ClientPassesContractsModule } from './components/client/ClientPassesContractsModule'
+import { ClientSessionsModule } from './components/client/ClientSessionsModule'
+import { ReceptionBookingsModule } from './components/reception/ReceptionBookingsModule'
+import { ReceptionClientsModule } from './components/reception/ReceptionClientsModule'
+import { ReceptionContractsModule } from './components/reception/ReceptionContractsModule'
+import { ReceptionPassesModule } from './components/reception/ReceptionPassesModule'
 import type { AuthUser, UserRole } from './types/api'
+
+type ReceptionModule = 'clients' | 'bookings' | 'passes' | 'contracts'
+type ClientModule = 'account' | 'sessions' | 'passes' | 'info'
 
 const roleNames: Record<UserRole, string> = {
   ADMIN: 'Administrator',
   RECEPTION: 'Recepcja',
   INSTRUCTOR: 'Instruktor',
-  USER: 'Użytkownik',
+  USER: 'Klient',
 }
 
 function getSavedUser(): AuthUser | null {
@@ -22,6 +33,9 @@ function getSavedUser(): AuthUser | null {
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(getSavedUser)
+  const [receptionModule, setReceptionModule] = useState<ReceptionModule | null>(null)
+  const [clientModule, setClientModule] = useState<ClientModule | null>(null)
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -43,6 +57,8 @@ function App() {
       const loggedUser = await api.login(email, password)
       localStorage.setItem('swimschool_user', JSON.stringify(loggedUser))
       setUser(loggedUser)
+      setReceptionModule(null)
+      setClientModule(null)
       setPassword('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nie udało się zalogować.')
@@ -54,8 +70,17 @@ function App() {
   const handleLogout = () => {
     localStorage.removeItem('swimschool_user')
     setUser(null)
+    setReceptionModule(null)
+    setClientModule(null)
     setPassword('')
     setError(null)
+  }
+
+  const handleContactSynced = (newEmail: string, newPhone: string) => {
+    if (!user) return
+    const updated = { ...user, email: newEmail, phone: newPhone }
+    localStorage.setItem('swimschool_user', JSON.stringify(updated))
+    setUser(updated)
   }
 
   if (user) {
@@ -70,13 +95,24 @@ function App() {
             </div>
           </div>
 
-          <button className="logout-button" onClick={handleLogout}>
-            Wyloguj się ↗
-          </button>
+          <div className="topbar-actions">
+            <span className="topbar-user">
+              {user.first_name} {user.last_name} ({roleNames[user.role]})
+            </span>
+            <button className="logout-button" onClick={handleLogout}>
+              Wyloguj się ↗
+            </button>
+          </div>
         </header>
 
         <main className="dashboard-content">
-          <div className="welcome-label">PANEL UŻYTKOWNIKA</div>
+          <div className="welcome-label">
+            {user.role === 'RECEPTION'
+              ? 'PANEL RECEPCJI'
+              : user.role === 'USER'
+                ? 'PORTAL KLIENTA'
+                : 'PANEL UŻYTKOWNIKA'}
+          </div>
           <h1>Witaj, {user.first_name}!</h1>
           <p className="dashboard-description">
             Zalogowano jako:{' '}
@@ -85,9 +121,164 @@ function App() {
             </strong>
           </p>
 
-          <div className="dashboard-grid">
-            {user.role === 'ADMIN' && (
-              <>
+          {user.role === 'RECEPTION' && (
+            <>
+              {receptionModule !== null && (
+                <div className="module-nav">
+                  <button
+                    className="nav-pill"
+                    onClick={() => setReceptionModule(null)}
+                  >
+                    ← Pulpit recepcji
+                  </button>
+                  <button
+                    className={`nav-pill ${receptionModule === 'clients' ? 'active' : ''}`}
+                    onClick={() => setReceptionModule('clients')}
+                  >
+                    Kursanci
+                  </button>
+                  <button
+                    className={`nav-pill ${receptionModule === 'bookings' ? 'active' : ''}`}
+                    onClick={() => setReceptionModule('bookings')}
+                  >
+                    Rezerwacje
+                  </button>
+                  <button
+                    className={`nav-pill ${receptionModule === 'passes' ? 'active' : ''}`}
+                    onClick={() => setReceptionModule('passes')}
+                  >
+                    Karnety
+                  </button>
+                  <button
+                    className={`nav-pill ${receptionModule === 'contracts' ? 'active' : ''}`}
+                    onClick={() => setReceptionModule('contracts')}
+                  >
+                    Umowy
+                  </button>
+                </div>
+              )}
+
+              {receptionModule === null && (
+                <>
+                  <div className="dashboard-grid">
+                    <DashboardCard
+                      icon="♙"
+                      title="Kursanci"
+                      description="Zarządzaj kartotekami, opiekunami i grupami."
+                      onClick={() => setReceptionModule('clients')}
+                    />
+                    <DashboardCard
+                      icon="◷"
+                      title="Rezerwacje"
+                      description="Obsługuj zapisy, przekładanie, odwołania i obecności."
+                      onClick={() => setReceptionModule('bookings')}
+                    />
+                    <DashboardCard
+                      icon="▤"
+                      title="Karnety"
+                      description="Wystawiaj karnety, zamrażaj i przedłużaj ważność."
+                      onClick={() => setReceptionModule('passes')}
+                    />
+                    <DashboardCard
+                      icon="✓"
+                      title="Umowy"
+                      description="Generuj umowy i oznaczaj podpisane dokumenty."
+                      onClick={() => setReceptionModule('contracts')}
+                    />
+                  </div>
+
+                  <section style={{ marginTop: '2.5rem' }}>
+                    <h2>Bieżące rezerwacje i obecności</h2>
+                    <BookingsTable />
+                  </section>
+                </>
+              )}
+
+              {receptionModule === 'clients' && <ReceptionClientsModule />}
+              {receptionModule === 'bookings' && <ReceptionBookingsModule />}
+              {receptionModule === 'passes' && <ReceptionPassesModule />}
+              {receptionModule === 'contracts' && <ReceptionContractsModule />}
+            </>
+          )}
+
+          {user.role === 'USER' && (
+            <>
+              {clientModule !== null && (
+                <div className="module-nav">
+                  <button
+                    className="nav-pill"
+                    onClick={() => setClientModule(null)}
+                  >
+                    ← Pulpit klienta
+                  </button>
+                  <button
+                    className={`nav-pill ${clientModule === 'account' ? 'active' : ''}`}
+                    onClick={() => setClientModule('account')}
+                  >
+                    Moje konto
+                  </button>
+                  <button
+                    className={`nav-pill ${clientModule === 'sessions' ? 'active' : ''}`}
+                    onClick={() => setClientModule('sessions')}
+                  >
+                    Moje zajęcia
+                  </button>
+                  <button
+                    className={`nav-pill ${clientModule === 'passes' ? 'active' : ''}`}
+                    onClick={() => setClientModule('passes')}
+                  >
+                    Karnety i umowy
+                  </button>
+                  <button
+                    className={`nav-pill ${clientModule === 'info' ? 'active' : ''}`}
+                    onClick={() => setClientModule('info')}
+                  >
+                    Informacje
+                  </button>
+                </div>
+              )}
+
+              {clientModule === null && (
+                <div className="dashboard-grid">
+                  <DashboardCard
+                    icon="♙"
+                    title="Moje konto"
+                    description="Dane kursanta, edycja kontaktu, opiekunowie i grupy."
+                    onClick={() => setClientModule('account')}
+                  />
+                  <DashboardCard
+                    icon="◷"
+                    title="Moje zajęcia"
+                    description="Przeglądaj rezerwacje, zapisuj się i zmieniaj terminy."
+                    onClick={() => setClientModule('sessions')}
+                  />
+                  <DashboardCard
+                    icon="✓"
+                    title="Karnety i umowy"
+                    description="Sprawdź liczniki wejść, ważność karnetów i umowy."
+                    onClick={() => setClientModule('passes')}
+                  />
+                  <DashboardCard
+                    icon="▤"
+                    title="Informacje"
+                    description="Sprawdź komunikaty szkółki, obiekty i grupy."
+                    onClick={() => setClientModule('info')}
+                  />
+                </div>
+              )}
+
+              {clientModule === 'account' && (
+                <ClientAccountModule onContactSynced={handleContactSynced} />
+              )}
+              {clientModule === 'sessions' && <ClientSessionsModule />}
+              {clientModule === 'passes' && <ClientPassesContractsModule />}
+              {clientModule === 'info' && <ClientInfoModule />}
+            </>
+          )}
+
+          {user.role === 'ADMIN' && (
+            <>
+              <div className="dashboard-grid">
                 <DashboardCard
                   icon="♙"
                   title="Użytkownicy"
@@ -108,36 +299,18 @@ function App() {
                   title="Raporty"
                   description="Przeglądaj dane i statystyki."
                 />
-              </>
-            )}
+              </div>
 
-            {user.role === 'RECEPTION' && (
-              <>
-                <DashboardCard
-                  icon="♙"
-                  title="Kursanci"
-                  description="Zarządzaj kartotekami i opiekunami."
-                />
-                <DashboardCard
-                  icon="◷"
-                  title="Rezerwacje"
-                  description="Obsługuj zapisy i odwołania zajęć."
-                />
-                <DashboardCard
-                  icon="▤"
-                  title="Karnety"
-                  description="Sprawdzaj ważność i liczniki lekcji."
-                />
-                <DashboardCard
-                  icon="✓"
-                  title="Umowy"
-                  description="Zarządzaj dokumentami kursantów."
-                />
-              </>
-            )}
+              <section style={{ marginTop: '2.5rem' }}>
+                <h2>Bieżące rezerwacje i obecności (dane z bazy PostgreSQL)</h2>
+                <BookingsTable />
+              </section>
+            </>
+          )}
 
-            {user.role === 'INSTRUCTOR' && (
-              <>
+          {user.role === 'INSTRUCTOR' && (
+            <>
+              <div className="dashboard-grid">
                 <DashboardCard
                   icon="♙"
                   title="Moje grupy"
@@ -158,37 +331,13 @@ function App() {
                   title="Poziomy i uwagi"
                   description="Przeglądaj poziom i notatki o kursantach."
                 />
-              </>
-            )}
+              </div>
 
-            {user.role === 'USER' && (
-              <>
-                <DashboardCard
-                  icon="♙"
-                  title="Moje konto"
-                  description="Przeglądaj swoje dane."
-                />
-                <DashboardCard
-                  icon="◷"
-                  title="Moje zajęcia"
-                  description="Sprawdź przypisane zajęcia."
-                />
-                <DashboardCard
-                  icon="▤"
-                  title="Informacje"
-                  description="Sprawdź komunikaty szkółki."
-                />
-              </>
-            )}
-          </div>
-
-          {(user.role === 'ADMIN' ||
-            user.role === 'RECEPTION' ||
-            user.role === 'INSTRUCTOR') && (
-            <section style={{ marginTop: '2.5rem' }}>
-              <h2>Bieżące rezerwacje i obecności (dane z bazy PostgreSQL)</h2>
-              <BookingsTable />
-            </section>
+              <section style={{ marginTop: '2.5rem' }}>
+                <h2>Bieżące rezerwacje i obecności (dane z bazy PostgreSQL)</h2>
+                <BookingsTable />
+              </section>
+            </>
           )}
         </main>
       </div>
@@ -259,7 +408,7 @@ function App() {
               <input
                 id="email"
                 type="email"
-                placeholder="np. admin@1.test"
+                placeholder="np. recepcja@1.test"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -318,11 +467,24 @@ function DashboardCard({
   icon,
   title,
   description,
+  onClick,
 }: {
   icon: string
   title: string
   description: string
+  onClick?: () => void
 }) {
+  if (onClick) {
+    return (
+      <button type="button" className="dashboard-card clickable" onClick={onClick}>
+        <div className="card-icon">{icon}</div>
+        <h3>{title}</h3>
+        <p>{description}</p>
+        <span className="card-arrow">Otwórz moduł →</span>
+      </button>
+    )
+  }
+
   return (
     <div className="dashboard-card">
       <div className="card-icon">{icon}</div>
