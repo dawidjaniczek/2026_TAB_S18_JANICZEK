@@ -56,6 +56,7 @@ const emptyGroupForm: GroupFormState = {
 interface GroupsPanelProps {
   heading?: string;
   canManage?: boolean;
+  canCreate?: boolean;
 }
 
 function getPrimaryInstructorLabel(group: GroupItem): string {
@@ -68,7 +69,9 @@ function getPrimaryInstructorLabel(group: GroupItem): string {
 export function GroupsPanel({
   heading = "Grupy pływackie",
   canManage = false,
+  canCreate,
 }: GroupsPanelProps) {
+  const allowCreate = canCreate ?? canManage;
   const [groups, setGroups] = useState<GroupItem[]>([]);
   const [instructors, setInstructors] = useState<InstructorItem[]>([]);
   const [clients, setClients] = useState<ClientItem[]>([]);
@@ -199,6 +202,7 @@ export function GroupsPanel({
   // --- CREATE / EDIT GROUP ---
 
   function openAddForm() {
+    if (!allowCreate) return;
     setEditingGroupId(null);
     setForm({
       ...emptyGroupForm,
@@ -245,6 +249,11 @@ export function GroupsPanel({
     e.preventDefault();
     setError(null);
     setSuccess(null);
+
+    if (!editingGroupId && !allowCreate) {
+      setError("Brak uprawnień do tworzenia nowych grup.");
+      return;
+    }
 
     if (form.lesson_type === "GROUP" && !form.name.trim()) {
       setError("Podaj nazwę grupy.");
@@ -451,7 +460,7 @@ export function GroupsPanel({
         </div>
         <div className="header-actions">
           <span className="count-pill">{displayedGroups.length} grup</span>
-          {canManage && (
+          {allowCreate && (
             <button
               type="button"
               className="primary-action small-btn"
@@ -511,7 +520,7 @@ export function GroupsPanel({
       </div>
 
       {/* Formularz dodawania / edycji grupy */}
-      {canManage && showForm && (
+      {showForm && (editingGroupId ? canManage : allowCreate) && (
         <form className="panel-form sub-form-box" onSubmit={handleSubmitGroup}>
           <h4>
             {editingGroupId

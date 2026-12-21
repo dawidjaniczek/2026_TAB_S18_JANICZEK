@@ -48,7 +48,13 @@ function renderModuleContent(
 
     // INSTRUCTOR
     case "my-groups":
-      return <GroupsPanel canManage heading="Grupy pływackie" />;
+      return (
+        <GroupsPanel
+          canManage
+          canCreate={false}
+          heading="Grupy pływackie"
+        />
+      );
     case "instructor-schedule":
       return (
         <SchedulePanel

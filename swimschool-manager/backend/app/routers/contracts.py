@@ -445,7 +445,7 @@ def download_contract_file(
 @router.delete("/contracts/{contract_id}")
 def delete_contract(
     contract_id: str,
-    current_user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
+    _user: dict = Depends(require_roles("RECEPTION", "ADMIN")),
 ):
     try:
         with get_connection() as conn:
@@ -457,8 +457,6 @@ def delete_contract(
                 row = cur.fetchone()
                 if not row:
                     raise HTTPException(status_code=404, detail="Nie znaleziono umowy.")
-                if row["is_signed"] and current_user["role"] != "ADMIN":
-                    raise HTTPException(status_code=400, detail="Nie można usunąć podpisanej umowy")
 
                 cur.execute("DELETE FROM contract_documents WHERE id = %s;", (contract_id,))
 

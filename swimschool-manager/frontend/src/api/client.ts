@@ -33,7 +33,6 @@ import type {
   PaymentsReportResponse,
   QualificationCreatePayload,
   QualificationUpdatePayload,
-  ReportSection,
   SessionCreatePayload,
   SessionCreateResponse,
   SessionItem,
@@ -487,6 +486,8 @@ export const api = {
     guardian_id?: string | null;
     title: string;
     template_url?: string | null;
+    signed_file_url?: string | null;
+    is_signed?: boolean;
   }) =>
     request<ContractItem>("/api/contracts", {
       method: "POST",
@@ -653,20 +654,18 @@ export const api = {
     year: number,
     month: number,
     period: "full" | "first_half" | "second_half" = "full",
-    section: ReportSection = "full",
     paymentsScope: "all" | "period" = "all"
   ) => {
     const qs = new URLSearchParams({
       year: String(year),
       month: String(month),
       period,
-      section,
       payments_scope: paymentsScope,
     });
     const mm = String(month).padStart(2, "0");
     return downloadBinaryFile(
       `${API_URL}/api/reports/export/pdf?${qs.toString()}`,
-      `raport_${section}_${year}_${mm}_${period}.pdf`
+      `raport_glowny_${year}_${mm}_${period}.pdf`
     );
   },
 };

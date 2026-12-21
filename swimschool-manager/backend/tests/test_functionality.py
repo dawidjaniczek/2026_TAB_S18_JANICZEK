@@ -24,6 +24,15 @@ from fastapi import HTTPException
 from app.db import get_connection
 from app.migrations import ensure_schema_and_seed
 from app.routers.bookings import list_bookings
+from app.routers.contracts import (
+    ContractCreate,
+    ContractUpdate,
+    create_contract,
+    delete_contract,
+    list_contracts,
+    update_contract,
+)
+from app.routers.groups import router as groups_router
 from app.routers.passes import (
     PassCreate,
     PassPaymentRequest,
@@ -91,7 +100,7 @@ def _fetch_test_fixtures() -> dict[str, str]:
 
 
 def test_phone_and_pass_payments(fx: dict[str, str]) -> None:
-    print("[1/4] Test: telefon klienta przy karnetach oraz kontrola wpłat...")
+    print("[1/6] Test: telefon klienta przy karnetach oraz kontrola wpłat...")
     today = date.today()
     created_pass_id: str | None = None
     try:
@@ -208,7 +217,7 @@ def test_phone_and_pass_payments(fx: dict[str, str]) -> None:
 
 
 def test_instructor_self_only_schedule(fx: dict[str, str]) -> None:
-    print("[2/4] Test: ograniczenie instruktora wyłącznie do własnych zajęć...")
+    print("[2/6] Test: ograniczenie instruktora wyłącznie do własnych zajęć...")
     inst_a_user = {"id": fx["inst_a_id"], "role": "INSTRUCTOR", "client_id": None}
     inst_b_user = {"id": fx["inst_b_id"], "role": "INSTRUCTOR", "client_id": None}
 
@@ -314,7 +323,7 @@ def test_instructor_self_only_schedule(fx: dict[str, str]) -> None:
 
 
 def test_attendance_and_payments_reports() -> None:
-    print("[3/4] Test: raporty JSON (obecności i wpłaty)...")
+    print("[3/6] Test: raporty JSON (obecności i wpłaty)...")
     today = date.today()
     att = get_attendance_report(
         year=today.year, month=today.month, period="full", _user=ADMIN_USER
@@ -338,30 +347,80 @@ def test_attendance_and_payments_reports() -> None:
 
 
 def test_pdf_export_with_charts() -> None:
-    print("[4/4] Test: generowanie raportów PDF z wykresami (ReportLab + Matplotlib)...")
+    print("[4/6] Test: generowanie głównego czarno-białego raportu PDF (ReportLab)...")
     today = date.today()
-    for section in ("full", "attendance", "payments", "instructors"):
-        resp = export_report_pdf(
-            year=today.year,
-            month=today.month,
-            period="full",
-            section=section,
-            payments_scope="all",
-            _user=ADMIN_USER,
+    resp = export_report_pdf(
+        year=today.year,
+        month=today.month,
+        period="full",
+        payments_scope="all",
+        _user=ADMIN_USER,
+    )
+    _assert(
+        resp.media_type == "application/pdf",
+        f"Błędny media_type dla PDF: {resp.media_type}",
+    )
+    _assert(
+        resp.body.startswith(b"%PDF-"),
+        "Wygenerowana treść nie jest poprawnym plikiem PDF.",
+    )
+    _assert(
+        len(resp.body) > 1000,
+        f"Plik PDF jest podejrzanie mały: {len(resp.body)} B.",
+    )
+    print(f"      - raport główny PDF (czarno-biały): OK ({len(resp.body)} bajtów)")
+
+
+def test_instructor_cannot_create_groups() -> None:
+    print("[5/6] Test: brak uprawnień instruktora do tworzenia grup (POST /api/groups)...")
+    post_group_route = next(
+        r for r in groups_router.routes if getattr(r, "path", "") == "/api/groups" and "POST" in getattr(r, "methods", set())
+    )
+    dep = post_group_route.dependant.dependencies[0].call
+    blocked = False
+    try:
+        dep(current_user={"id": "00000000-0000-0000-0000-000000000002", "role": "INSTRUCTOR"})
+    except HTTPException as exc:
+        blocked = exc.status_code == 403
+    _assert(blocked, "Rola INSTRUCTOR nadal ma uprawnienie do POST /api/groups!")
+    print("      OK")
+
+
+def test_reception_admin_shared_contracts(fx: dict[str, str]) -> None:
+    print("[6/6] Test: wspólna baza umów i identyczne uprawnienia Recepcja + Admin...")
+    reception_user = {"id": "00000000-0000-0000-0000-000000000003", "role": "RECEPTION", "client_id": None}
+    created_id: str | None = None
+    try:
+        created = create_contract(
+            ContractCreate(
+                client_id=fx["client_id"],
+                title="Umowa_Test_Wspolna.pdf",
+                is_signed=True,
+            ),
+            _user=reception_user,
         )
+        created_id = created["id"]
+
+        admin_view = list_contracts(client_id=fx["client_id"], is_signed=None, _user=ADMIN_USER)
         _assert(
-            resp.media_type == "application/pdf",
-            f"Błędny media_type dla PDF ({section}): {resp.media_type}",
+            any(c["id"] == created_id for c in admin_view),
+            "Umowa dodana przez Recepcję nie jest widoczna dla Admina!",
         )
-        _assert(
-            resp.body.startswith(b"%PDF-"),
-            f"Wygenerowana treść dla ({section}) nie jest poprawnym plikiem PDF.",
+
+        updated = update_contract(
+            created_id,
+            ContractUpdate(title="Umowa_Test_Edytowana.pdf", is_signed=True),
+            _user=reception_user,
         )
-        _assert(
-            len(resp.body) > 2000,
-            f"Plik PDF dla ({section}) jest podejrzanie mały: {len(resp.body)} B.",
-        )
-        print(f"      - section={section}: OK ({len(resp.body)} bajtów)")
+        _assert(updated["title"] == "Umowa_Test_Edytowana.pdf", "Recepcja nie mogła edytować umowy.")
+
+        deleted = delete_contract(created_id, _user=reception_user)
+        _assert(deleted.get("deleted") is True, "Recepcja nie mogła usunąć podpisanej umowy (brak zgodności z Adminem).")
+        created_id = None
+    finally:
+        if created_id:
+            delete_contract(created_id, _user=ADMIN_USER)
+    print("      OK")
 
 
 def main() -> None:
@@ -371,6 +430,8 @@ def main() -> None:
     test_instructor_self_only_schedule(fx)
     test_attendance_and_payments_reports()
     test_pdf_export_with_charts()
+    test_instructor_cannot_create_groups()
+    test_reception_admin_shared_contracts(fx)
     print("\nWSZYSTKIE TESTY FUNKCJONALNE ZAKOŃCZONE SUKCESEM!")
 
 

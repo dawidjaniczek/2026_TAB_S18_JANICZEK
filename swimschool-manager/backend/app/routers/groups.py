@@ -199,7 +199,7 @@ def list_groups(_user: dict = Depends(get_current_user)):
 @router.post("", status_code=201)
 def create_group(
     data: GroupCreate,
-    _user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
+    _user: dict = Depends(require_roles("ADMIN", "RECEPTION")),
 ):
     try:
         with get_connection() as conn:

@@ -5,7 +5,6 @@ import type {
   FacilityItem,
   GroupItem,
   InstructorItem,
-  ReportSection,
   SessionItem,
 } from "../../types/api";
 import { AttendanceReportTab } from "./AttendanceReportTab";
@@ -86,7 +85,7 @@ export function ReportsPanel() {
     "instructors" | "attendance" | "payments"
   >("instructors");
   const [paymentsScope, setPaymentsScope] = useState<"all" | "period">("all");
-  const [exportingPdf, setExportingPdf] = useState<ReportSection | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [earningsMode, setEarningsMode] = useState<"projected" | "completed">(
     "projected"
@@ -321,15 +320,14 @@ export function ReportsPanel() {
     selectedPeriod
   );
 
-  async function handleExportPdf(section: ReportSection) {
+  async function handleExportPdf() {
     try {
-      setExportingPdf(section);
+      setExportingPdf(true);
       setPdfError(null);
       await api.downloadReportPdf(
         selectedYear,
         selectedMonth,
         selectedPeriod,
-        section,
         paymentsScope
       );
     } catch (err) {
@@ -339,7 +337,7 @@ export function ReportsPanel() {
           : "Nie udało się wygenerować pliku PDF."
       );
     } finally {
-      setExportingPdf(null);
+      setExportingPdf(false);
     }
   }
 
@@ -376,7 +374,7 @@ export function ReportsPanel() {
           <div>
             <h3>Okres raportu i eksport PDF</h3>
             <p className="panel-muted">
-              Wybierz rok, miesiąc oraz cały miesiąc lub jego połowę. Możesz pobrać raport PDF z wykresami.
+              Wybierz rok, miesiąc oraz cały miesiąc lub jego połowę. Możesz pobrać czarno-biały raport PDF z danymi.
             </p>
           </div>
           <span className="count-pill">{periodLabel}</span>
@@ -434,45 +432,17 @@ export function ReportsPanel() {
         </div>
 
         <div className="pdf-export-bar">
-          <span className="pdf-export-label">Eksport do PDF (z wykresami):</span>
-          <div className="actions-row">
-            <button
-              type="button"
-              className="primary-action small-btn"
-              disabled={exportingPdf !== null}
-              onClick={() => handleExportPdf("full")}
-            >
-              {exportingPdf === "full"
-                ? "Generowanie PDF..."
-                : "📄 Pełny raport PDF"}
-            </button>
-            <button
-              type="button"
-              className="secondary-action"
-              disabled={exportingPdf !== null}
-              onClick={() => handleExportPdf("attendance")}
-            >
-              {exportingPdf === "attendance" ? "Generowanie..." : "PDF Obecności"}
-            </button>
-            <button
-              type="button"
-              className="secondary-action"
-              disabled={exportingPdf !== null}
-              onClick={() => handleExportPdf("payments")}
-            >
-              {exportingPdf === "payments" ? "Generowanie..." : "PDF Wpłaty"}
-            </button>
-            <button
-              type="button"
-              className="secondary-action"
-              disabled={exportingPdf !== null}
-              onClick={() => handleExportPdf("instructors")}
-            >
-              {exportingPdf === "instructors"
-                ? "Generowanie..."
-                : "PDF Instruktorzy"}
-            </button>
-          </div>
+          <span className="pdf-export-label">
+            Główny raport PDF (czarno-biały — obecności, wpłaty i instruktorzy):
+          </span>
+          <button
+            type="button"
+            className="primary-action small-btn"
+            disabled={exportingPdf}
+            onClick={handleExportPdf}
+          >
+            {exportingPdf ? "Generowanie PDF..." : "📄 Pobierz główny raport PDF"}
+          </button>
         </div>
 
         {pdfError && (

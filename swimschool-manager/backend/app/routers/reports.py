@@ -10,7 +10,6 @@ from app.dependencies import require_roles
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
 MonthPeriod = Literal["full", "first_half", "second_half"]
-ReportSection = Literal["full", "attendance", "payments", "instructors"]
 
 INDIVIDUAL_RATE = 50.0
 PAYMENT_METHOD_LABELS = {
@@ -557,58 +556,73 @@ def get_payments_report(
     return _compute_payments_data(year, month, period, scope)
 
 
+def _resolve_utf8_fonts() -> tuple[str, str]:
+    """Znajduje czcionkę TrueType obsługującą polskie znaki (DejaVu Sans lub systemowy Arial)."""
+    from pathlib import Path
+
+    try:
+        from matplotlib import font_manager
+
+        return (
+            font_manager.findfont("DejaVu Sans"),
+            font_manager.findfont("DejaVu Sans:weight=bold"),
+        )
+    except Exception:
+        pass
+
+    candidates = [
+        (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")),
+        (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+    ]
+    for reg, bold in candidates:
+        if reg.is_file() and bold.is_file():
+            return str(reg), str(bold)
+    raise HTTPException(
+        status_code=503,
+        detail="Nie znaleziono czcionki obsługującej polskie znaki (DejaVu Sans / Arial).",
+    )
+
+
 @router.get("/export/pdf")
 def export_report_pdf(
     year: int = Query(..., ge=2000, le=2100),
     month: int = Query(..., ge=1, le=12),
     period: MonthPeriod = Query(default="full"),
-    section: ReportSection = Query(default="full"),
     payments_scope: Literal["period", "all"] = Query(default="all"),
     _user: dict = Depends(require_roles("ADMIN", "RECEPTION")),
 ):
     try:
-        import matplotlib
-
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib import font_manager
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.lib.units import mm
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
-        from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.platypus import (
+            HRFlowable,
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+            Table,
+            TableStyle,
+        )
     except ImportError:
         raise HTTPException(
             status_code=503,
-            detail="Brak bibliotek raportowych (reportlab / matplotlib). Zainstaluj: pip install -r requirements.txt",
+            detail="Brak biblioteki raportowej (reportlab). Zainstaluj: pip install -r requirements.txt",
         )
 
-    # Rejestracja czcionki DejaVu Sans (pełna obsługa polskich znaków UTF-8)
-    font_regular = font_manager.findfont("DejaVu Sans")
-    font_bold = font_manager.findfont("DejaVu Sans:weight=bold")
+    # Rejestracja czcionki UTF-8 (polskie znaki)
+    font_regular, font_bold = _resolve_utf8_fonts()
     if "AquaSans" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("AquaSans", font_regular))
     if "AquaSans-Bold" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("AquaSans-Bold", font_bold))
 
     _, _, period_label = _period_bounds(year, month, period)
-    attendance = (
-        _compute_attendance_data(year, month, period)
-        if section in ("full", "attendance")
-        else None
-    )
-    payments = (
-        _compute_payments_data(year, month, period, payments_scope)
-        if section in ("full", "payments")
-        else None
-    )
-    instructors_data = (
-        _compute_instructors_earnings_data(year, month, period)
-        if section in ("full", "instructors")
-        else None
-    )
+    attendance = _compute_attendance_data(year, month, period)
+    payments = _compute_payments_data(year, month, period, payments_scope)
+    instructors_data = _compute_instructors_earnings_data(year, month, period)
 
     buf = BytesIO()
     doc = SimpleDocTemplate(
@@ -623,240 +637,181 @@ def export_report_pdf(
 
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
-        "AquaTitle",
+        "PlainTitle",
         parent=styles["Title"],
         fontName="AquaSans-Bold",
-        fontSize=17,
-        textColor=colors.HexColor("#10334c"),
+        fontSize=14,
+        textColor=colors.black,
         alignment=0,
-        spaceAfter=4,
+        spaceAfter=2,
     )
     subtitle_style = ParagraphStyle(
-        "AquaSubtitle",
-        parent=styles["Normal"],
-        fontName="AquaSans",
-        fontSize=9.5,
-        textColor=colors.HexColor("#5d7486"),
-        spaceAfter=12,
-    )
-    h2_style = ParagraphStyle(
-        "AquaH2",
-        parent=styles["Heading2"],
-        fontName="AquaSans-Bold",
-        fontSize=12.5,
-        textColor=colors.HexColor("#087da5"),
-        spaceBefore=10,
-        spaceAfter=6,
-    )
-    body_style = ParagraphStyle(
-        "AquaBody",
+        "PlainSubtitle",
         parent=styles["Normal"],
         fontName="AquaSans",
         fontSize=9,
-        textColor=colors.HexColor("#1c3d54"),
-        spaceAfter=6,
+        textColor=colors.black,
+        spaceAfter=8,
+    )
+    h2_style = ParagraphStyle(
+        "PlainH2",
+        parent=styles["Heading2"],
+        fontName="AquaSans-Bold",
+        fontSize=11,
+        textColor=colors.black,
+        spaceBefore=10,
+        spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "PlainBody",
+        parent=styles["Normal"],
+        fontName="AquaSans",
+        fontSize=8.5,
+        leading=12,
+        textColor=colors.black,
+        spaceAfter=5,
     )
 
-    def _styled_table(rows_data: list[list[str]], col_widths: list[float]) -> Table:
+    def _plain_table(rows_data: list[list[str]], col_widths: list[float]) -> Table:
         tbl = Table(rows_data, colWidths=col_widths, repeatRows=1)
         tbl.setStyle(
             TableStyle(
                 [
                     ("FONTNAME", (0, 0), (-1, 0), "AquaSans-Bold"),
                     ("FONTNAME", (0, 1), (-1, -1), "AquaSans"),
-                    ("FONTSIZE", (0, 0), (-1, 0), 8.5),
-                    ("FONTSIZE", (0, 1), (-1, -1), 8.5),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#087da5")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f9fc")]),
-                    ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce8f0")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                    ("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.black),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+                    ("LINEBELOW", (0, 1), (-1, -2), 0.25, colors.grey),
+                    ("LINEBELOW", (0, -1), (-1, -1), 0.6, colors.black),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ]
             )
         )
         return tbl
 
-    def _fig_to_image(fig, width_mm: float) -> Image:
-        img_buf = BytesIO()
-        fig.savefig(img_buf, format="png", dpi=160, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
-        img_buf.seek(0)
-        aspect = fig.get_figheight() / fig.get_figwidth()
-        return Image(img_buf, width=width_mm * mm, height=width_mm * aspect * mm)
-
-    section_titles = {
-        "full": "Raport zbiorczy (Obecności, Wpłaty, Instruktorzy)",
-        "attendance": "Raport z obecności",
-        "payments": "Raport wpłat za karnety",
-        "instructors": "Raport instruktorów i wynagrodzeń",
-    }
-
     story: list[Any] = [
-        Paragraph(f"AQUA MANAGER — {section_titles[section]}", title_style),
+        Paragraph("AQUA MANAGER — Raport główny", title_style),
         Paragraph(
-            f"Okres: <b>{period_label}</b> • Wygenerowano: {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+            f"Okres: {period_label} | Wygenerowano: {datetime.now().strftime('%d.%m.%Y %H:%M')}",
             subtitle_style,
         ),
+        HRFlowable(width="100%", thickness=0.8, color=colors.black, spaceAfter=6),
     ]
 
-    # --- SEKCJA 1: RAPORT OBECNOŚCI ---
-    if attendance is not None:
-        s = attendance["summary"]
-        story.append(Paragraph("1. Raport z obecności", h2_style))
-        story.append(
-            Paragraph(
-                f"Łącznie rezerwacji: <b>{s['total_bookings']}</b> • "
-                f"Obecni: <b>{s['attended']}</b> • "
-                f"Nieobecności (zaliczone): <b>{s['no_show']}</b> • "
-                f"Odwołane na czas: <b>{s['cancelled_on_time']}</b> • "
-                f"Oczekujące: <b>{s['booked']}</b> • "
-                f"Frekwencja (z rozliczonych): <b>{s['attendance_rate_pct']}%</b>",
-                body_style,
-            )
+    # --- SEKCJA 1: OBECNOŚCI ---
+    s = attendance["summary"]
+    story.append(Paragraph("1. Obecności", h2_style))
+    story.append(
+        Paragraph(
+            f"Rezerwacje: {s['total_bookings']} | "
+            f"Obecni: {s['attended']} | "
+            f"Nieobecni: {s['no_show']} | "
+            f"Odwołane na czas: {s['cancelled_on_time']} | "
+            f"Oczekujące: {s['booked']} | "
+            f"Frekwencja: {s['attendance_rate_pct']}%",
+            body_style,
         )
-
-        # Wykres obecności (słupkowy rozkład statusów)
-        fig, ax = plt.subplots(figsize=(6.4, 2.5))
-        labels = ["Obecny", "Nieobecny", "Odwołane", "Oczekuje"]
-        values = [s["attended"], s["no_show"], s["cancelled_on_time"], s["booked"]]
-        bar_colors = ["#0f7a49", "#d97706", "#dc2626", "#087da5"]
-        bars = ax.bar(labels, values, color=bar_colors, width=0.52)
-        ax.set_title("Rozkład obecności w wybranym okresie", fontsize=10, fontweight="bold", color="#10334c")
-        ax.set_ylabel("Liczba wpisów", fontsize=8.5, color="#4b687c")
-        ax.grid(axis="y", linestyle="--", alpha=0.4)
-        ax.set_axisbelow(True)
-        for bar, val in zip(bars, values):
-            ax.text(
-                bar.get_x() + bar.get_width() / 2,
-                bar.get_height() + 0.15,
-                str(val),
-                ha="center",
-                va="bottom",
-                fontsize=8.5,
-                fontweight="bold",
-                color="#10334c",
+    )
+    if attendance["by_group"]:
+        g_rows = [["Grupa / Typ", "Zajęcia", "Obecni", "Nieob.", "Odwołane", "Frekwencja"]]
+        for g in attendance["by_group"]:
+            g_rows.append(
+                [
+                    g["group_name"],
+                    str(g["sessions_count"]),
+                    str(g["attended"]),
+                    str(g["no_show"]),
+                    str(g["cancelled"]),
+                    f"{g['attendance_rate_pct']}%",
+                ]
             )
-        ax.set_ylim(0, max(values + [1]) * 1.25)
-        story.append(_fig_to_image(fig, 165))
+        story.append(_plain_table(g_rows, [64 * mm, 20 * mm, 22 * mm, 20 * mm, 24 * mm, 28 * mm]))
         story.append(Spacer(1, 4 * mm))
 
-        if attendance["by_group"]:
-            g_rows = [["Grupa / Typ", "Zajęcia", "Obecni", "Nieob.", "Odwołane", "Frekwencja"]]
-            for g in attendance["by_group"]:
-                g_rows.append(
-                    [
-                        g["group_name"],
-                        str(g["sessions_count"]),
-                        str(g["attended"]),
-                        str(g["no_show"]),
-                        str(g["cancelled"]),
-                        f"{g['attendance_rate_pct']}%",
-                    ]
-                )
-            story.append(_styled_table(g_rows, [64 * mm, 20 * mm, 22 * mm, 20 * mm, 24 * mm, 28 * mm]))
-            story.append(Spacer(1, 5 * mm))
-
-    # --- SEKCJA 2: KONTROLA WPŁAT ---
-    if payments is not None:
-        ps = payments["summary"]
-        story.append(Paragraph("2. Kontrola wpłat za karnety", h2_style))
-        story.append(
-            Paragraph(
-                f"Zakres: <b>{payments['period_label']}</b> • Liczba karnetów: <b>{ps['passes_count']}</b> • "
-                f"Łączna wartość: <b>{_fmt_pln(ps['total_price'])}</b> • "
-                f"Wpłacono: <b>{_fmt_pln(ps['total_paid'])}</b> • "
-                f"Zaległości: <b>{_fmt_pln(ps['total_due'])}</b>",
-                body_style,
+    if attendance["by_client"]:
+        c_rows = [["Kursant", "Telefon", "Łącznie", "Obecni", "Nieob.", "Frekwencja"]]
+        for c in attendance["by_client"][:40]:
+            c_rows.append(
+                [
+                    c["client_name"],
+                    c["client_phone"] or "-",
+                    str(c["total_bookings"]),
+                    str(c["attended"]),
+                    str(c["no_show"]),
+                    f"{c['attendance_rate_pct']}%",
+                ]
             )
+        story.append(_plain_table(c_rows, [56 * mm, 32 * mm, 22 * mm, 22 * mm, 20 * mm, 26 * mm]))
+        story.append(Spacer(1, 5 * mm))
+
+    # --- SEKCJA 2: WPŁATY ZA KARNETY ---
+    ps = payments["summary"]
+    story.append(Paragraph("2. Wpłaty za karnety", h2_style))
+    methods_summary = (
+        " | ".join(f"{m['method']}: {_fmt_pln(m['total_paid'])} ({m['count']})" for m in payments["by_method"])
+        if payments["by_method"]
+        else "brak wpłat"
+    )
+    story.append(
+        Paragraph(
+            f"Zakres: {payments['period_label']} | Karnety: {ps['passes_count']} | "
+            f"Wartość: {_fmt_pln(ps['total_price'])} | "
+            f"Wpłacono: {_fmt_pln(ps['total_paid'])} | "
+            f"Do zapłaty: {_fmt_pln(ps['total_due'])}<br/>"
+            f"Metody płatności: {methods_summary}",
+            body_style,
         )
-
-        # Wykres wpłat: Wpłacono vs Zaległości + metody płatności
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.8, 2.5))
-        ax1.bar(
-            ["Wartość", "Wpłacono", "Zaległość"],
-            [ps["total_price"], ps["total_paid"], ps["total_due"]],
-            color=["#087da5", "#0f7a49", "#dc2626"],
-            width=0.5,
-        )
-        ax1.set_title("Podsumowanie finansowe (zł)", fontsize=9.5, fontweight="bold", color="#10334c")
-        ax1.grid(axis="y", linestyle="--", alpha=0.4)
-        ax1.set_axisbelow(True)
-
-        if payments["by_method"]:
-            m_labels = [m["method"] for m in payments["by_method"]]
-            m_vals = [m["total_paid"] for m in payments["by_method"]]
-            ax2.pie(m_vals, labels=m_labels, autopct="%1.0f%%", startangle=90, textprops={"fontsize": 8})
-            ax2.set_title("Wpłaty wg metody", fontsize=9.5, fontweight="bold", color="#10334c")
-        else:
-            ax2.text(0.5, 0.5, "Brak zarejestrowanych wpłat", ha="center", va="center", fontsize=8.5, color="#6b8294")
-            ax2.axis("off")
-
-        story.append(_fig_to_image(fig, 172))
-        story.append(Spacer(1, 4 * mm))
-
-        if payments["passes"]:
-            p_rows = [["Kursant", "Telefon", "Wejścia", "Cena", "Wpłacono", "Do zapłaty"]]
-            for item in payments["passes"][:30]:
-                p_rows.append(
-                    [
-                        item["client_name"],
-                        item["client_phone"] or "—",
-                        item["counter"],
-                        _fmt_pln(item["price_amount"]),
-                        _fmt_pln(item["paid_amount"]),
-                        _fmt_pln(item["balance_due"]),
-                    ]
-                )
-            story.append(_styled_table(p_rows, [46 * mm, 28 * mm, 20 * mm, 28 * mm, 28 * mm, 28 * mm]))
-            story.append(Spacer(1, 5 * mm))
+    )
+    if payments["passes"]:
+        p_rows = [["Kursant", "Telefon", "Wejścia", "Cena", "Wpłacono", "Do zapłaty"]]
+        for item in payments["passes"][:50]:
+            p_rows.append(
+                [
+                    item["client_name"],
+                    item["client_phone"] or "-",
+                    item["counter"],
+                    _fmt_pln(item["price_amount"]),
+                    _fmt_pln(item["paid_amount"]),
+                    _fmt_pln(item["balance_due"]),
+                ]
+            )
+        story.append(_plain_table(p_rows, [46 * mm, 28 * mm, 20 * mm, 28 * mm, 28 * mm, 28 * mm]))
+        story.append(Spacer(1, 5 * mm))
 
     # --- SEKCJA 3: INSTRUKTORZY I ZAROBKI ---
-    if instructors_data is not None:
-        story.append(Paragraph("3. Instruktorzy — odbyte zajęcia i przewidywany zarobek", h2_style))
-        grand_total = sum(r["total_earnings"] for r in instructors_data)
-        story.append(
-            Paragraph(
-                f"Łączny przewidywany zarobek instruktorów w okresie: <b>{_fmt_pln(grand_total)}</b>",
-                body_style,
-            )
+    story.append(Paragraph("3. Instruktorzy — odbyte zajęcia i przewidywany zarobek", h2_style))
+    grand_total = sum(r["total_earnings"] for r in instructors_data)
+    story.append(
+        Paragraph(
+            f"Łączny przewidywany zarobek instruktorów w okresie: {_fmt_pln(grand_total)}",
+            body_style,
         )
-
-        if instructors_data:
-            fig, ax = plt.subplots(figsize=(6.4, 2.5))
-            names = [r["instructor_name"] for r in instructors_data]
-            ind_e = [r["individual_earnings"] for r in instructors_data]
-            grp_e = [r["group_earnings"] for r in instructors_data]
-            ax.bar(names, ind_e, label="Indywidualne (50 zł)", color="#087da5", width=0.45)
-            ax.bar(names, grp_e, bottom=ind_e, label="Grupowe (wg cennika)", color="#4f46e5", width=0.45)
-            ax.set_title("Przewidywany zarobek instruktorów (zł)", fontsize=10, fontweight="bold", color="#10334c")
-            ax.set_ylabel("Kwota (zł)", fontsize=8.5, color="#4b687c")
-            ax.legend(fontsize=8)
-            ax.grid(axis="y", linestyle="--", alpha=0.4)
-            ax.set_axisbelow(True)
-            story.append(_fig_to_image(fig, 165))
-            story.append(Spacer(1, 4 * mm))
-
-            i_rows = [["Instruktor", "Obecni", "Nieob.", "Indyw. (zł)", "Grupowe (zł)", "Razem"]]
-            for r in instructors_data:
-                i_rows.append(
-                    [
-                        r["instructor_name"],
-                        str(r["attended_total"]),
-                        str(r["noshow_total"]),
-                        _fmt_pln(r["individual_earnings"]),
-                        _fmt_pln(r["group_earnings"]),
-                        _fmt_pln(r["total_earnings"]),
-                    ]
-                )
-            story.append(_styled_table(i_rows, [52 * mm, 20 * mm, 20 * mm, 28 * mm, 28 * mm, 30 * mm]))
+    )
+    if instructors_data:
+        i_rows = [["Instruktor", "Obecni", "Nieob.", "Indyw.", "Grupowe", "Razem"]]
+        for r in instructors_data:
+            i_rows.append(
+                [
+                    r["instructor_name"],
+                    str(r["attended_total"]),
+                    str(r["noshow_total"]),
+                    _fmt_pln(r["individual_earnings"]),
+                    _fmt_pln(r["group_earnings"]),
+                    _fmt_pln(r["total_earnings"]),
+                ]
+            )
+        story.append(_plain_table(i_rows, [52 * mm, 20 * mm, 20 * mm, 28 * mm, 28 * mm, 30 * mm]))
 
     doc.build(story)
     pdf_bytes = buf.getvalue()
-    filename = f"raport_{section}_{year}_{month:02d}_{period}.pdf"
+    filename = f"raport_glowny_{year}_{month:02d}_{period}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
