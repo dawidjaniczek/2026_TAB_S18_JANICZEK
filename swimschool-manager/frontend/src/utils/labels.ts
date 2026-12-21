@@ -17,6 +17,20 @@ export const PASS_STATUS_LABELS: Record<string, string> = {
   FINISHED: "Wykorzystany",
 };
 
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  PAID: "Opłacony",
+  PARTIAL: "Częściowo",
+  UNPAID: "Nieopłacony",
+  NOT_SET: "Nie określono",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  CASH: "Gotówka",
+  CARD: "Karta",
+  TRANSFER: "Przelew",
+  BLIK: "BLIK",
+};
+
 export const BOOKING_STATUS_LABELS: Record<string, string> = {
   BOOKED: "Zarezerwowana",
   ATTENDED: "Obecny",
@@ -101,10 +115,12 @@ export function statusBadgeClass(status: string): string {
     case "ACTIVE":
     case "ATTENDED":
     case "SIGNED":
+    case "PAID":
       return "badge badge-success";
     case "FROZEN":
     case "WAITLISTED":
     case "RESCHEDULED":
+    case "PARTIAL":
       return "badge badge-warning";
     case "BOOKED":
       return "badge badge-info";
@@ -113,11 +129,13 @@ export function statusBadgeClass(status: string): string {
     case "COMPLETED":
     case "CANCELLED_ON_TIME":
     case "RESIGNED":
+    case "NOT_SET":
       return "badge badge-muted";
     case "SUSPENDED":
     case "EXPIRED":
     case "NO_SHOW":
     case "UNSIGNED":
+    case "UNPAID":
       return "badge badge-danger";
     default:
       return "badge";

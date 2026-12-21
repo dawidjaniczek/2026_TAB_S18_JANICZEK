@@ -5,8 +5,11 @@ import {
   formatDate,
   formatDateTime,
   PASS_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
   statusBadgeClass,
 } from "../../utils/labels";
+import { formatPLN } from "../panels/reportRates";
 
 export function ClientPassesContractsModule() {
   const [passes, setPasses] = useState<PassItem[]>([]);
@@ -74,6 +77,23 @@ export function ClientPassesContractsModule() {
                     Pozostało wejść: <strong>{p.remaining_lessons}</strong> • Ważny od{" "}
                     {formatDate(p.valid_from)} do <strong>{formatDate(p.valid_until)}</strong>
                   </p>
+                  {((p.price_amount ?? 0) > 0 || (p.paid_amount ?? 0) > 0) && (
+                    <div className="payment-meta-row" style={{ marginTop: 8 }}>
+                      <span className={statusBadgeClass(p.payment_status ?? "NOT_SET")}>
+                        {PAYMENT_STATUS_LABELS[p.payment_status ?? "NOT_SET"] ??
+                          p.payment_status}
+                      </span>
+                      <span className="muted-text" style={{ fontSize: 12.5 }}>
+                        Wpłacono: <strong>{formatPLN(p.paid_amount ?? 0)}</strong>
+                        {(p.price_amount ?? 0) > 0
+                          ? ` / ${formatPLN(p.price_amount ?? 0)}`
+                          : ""}
+                        {p.payment_method
+                          ? ` (${PAYMENT_METHOD_LABELS[p.payment_method] ?? p.payment_method})`
+                          : ""}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}

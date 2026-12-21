@@ -42,6 +42,7 @@ interface SessionTileModalProps {
   facilities: FacilityItem[];
   clients: ClientItem[];
   canManage: boolean;
+  lockInstructor?: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
 }
@@ -53,6 +54,7 @@ export function SessionTileModal({
   facilities,
   clients,
   canManage,
+  lockInstructor = false,
   onClose,
   onChanged,
 }: SessionTileModalProps) {
@@ -340,7 +342,17 @@ export function SessionTileModal({
                   <div key={b.id} className="drawer-item-card">
                     <div className="drawer-item-head">
                       <div>
-                        <strong>{b.client_name}</strong>
+                        <div className="pass-counter-phone-row">
+                          <strong>{b.client_name}</strong>
+                          {b.client_phone && (
+                            <a
+                              href={`tel:${b.client_phone}`}
+                              className="phone-chip"
+                            >
+                              📞 {b.client_phone}
+                            </a>
+                          )}
+                        </div>
                         <div className="lesson-number-box">
                           {!isIndividualSession ? (
                             <span className="sub-text">
@@ -525,7 +537,8 @@ export function SessionTileModal({
                 <label className="form-field">
                   <span>Instruktor</span>
                   <select
-                    value={newInstructorId}
+                    value={lockInstructor ? session.instructor_id : newInstructorId}
+                    disabled={lockInstructor}
                     onChange={(e) => setNewInstructorId(e.target.value)}
                   >
                     {instructors.map((inst) => (

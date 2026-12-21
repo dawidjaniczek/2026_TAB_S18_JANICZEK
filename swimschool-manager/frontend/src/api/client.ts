@@ -1,4 +1,5 @@
 import type {
+  AttendanceReportResponse,
   AuthUser,
   BookingCreatePayload,
   BookingItem,
@@ -27,9 +28,12 @@ import type {
   PassAttendedLessonItem,
   PassCreatePayload,
   PassItem,
+  PassPaymentPayload,
   PassUpdatePayload,
+  PaymentsReportResponse,
   QualificationCreatePayload,
   QualificationUpdatePayload,
+  ReportSection,
   SessionCreatePayload,
   SessionCreateResponse,
   SessionItem,
@@ -396,6 +400,7 @@ export const api = {
     lesson_category?: string;
     low_lessons?: boolean;
     expiring_soon?: boolean;
+    payment_status?: string;
   }) => {
     const qs = new URLSearchParams();
     if (params?.client_id) qs.set("client_id", params.client_id);
@@ -404,6 +409,7 @@ export const api = {
     if (params?.lesson_category) qs.set("lesson_category", params.lesson_category);
     if (params?.low_lessons) qs.set("low_lessons", "true");
     if (params?.expiring_soon) qs.set("expiring_soon", "true");
+    if (params?.payment_status) qs.set("payment_status", params.payment_status);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<PassItem[]>(`/api/passes${suffix}`);
   },
@@ -416,6 +422,10 @@ export const api = {
     total_lessons: number;
     valid_from: string;
     valid_until: string;
+    price_amount?: number;
+    paid_amount?: number;
+    payment_method?: string | null;
+    payment_notes?: string | null;
   }) =>
     request<PassItem>("/api/passes", {
       method: "POST",
@@ -430,6 +440,12 @@ export const api = {
 
   updatePass: (passId: string, payload: PassUpdatePayload) =>
     request<PassItem>(`/api/passes/${passId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  updatePassPayment: (passId: string, payload: PassPaymentPayload) =>
+    request<PassItem>(`/api/passes/${passId}/payment`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
@@ -603,4 +619,54 @@ export const api = {
   getMyContracts: () => request<ContractItem[]>("/api/client/contracts"),
 
   getSchoolInfo: () => request<ClientSchoolInfo>("/api/client/info"),
+
+  // Reports & PDF Export
+  getAttendanceReport: (
+    year: number,
+    month: number,
+    period: "full" | "first_half" | "second_half" = "full"
+  ) => {
+    const qs = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+      period,
+    });
+    return request<AttendanceReportResponse>(`/api/reports/attendance?${qs.toString()}`);
+  },
+
+  getPaymentsReport: (
+    year: number,
+    month: number,
+    period: "full" | "first_half" | "second_half" = "full",
+    scope: "all" | "period" = "all"
+  ) => {
+    const qs = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+      period,
+      scope,
+    });
+    return request<PaymentsReportResponse>(`/api/reports/payments?${qs.toString()}`);
+  },
+
+  downloadReportPdf: (
+    year: number,
+    month: number,
+    period: "full" | "first_half" | "second_half" = "full",
+    section: ReportSection = "full",
+    paymentsScope: "all" | "period" = "all"
+  ) => {
+    const qs = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+      period,
+      section,
+      payments_scope: paymentsScope,
+    });
+    const mm = String(month).padStart(2, "0");
+    return downloadBinaryFile(
+      `${API_URL}/api/reports/export/pdf?${qs.toString()}`,
+      `raport_${section}_${year}_${mm}_${period}.pdf`
+    );
+  },
 };

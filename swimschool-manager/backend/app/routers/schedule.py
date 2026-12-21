@@ -78,6 +78,7 @@ def _fetch_enriched_sessions(cur, session_id: Optional[str] = None) -> list[dict
             b.lesson_session_id,
             b.client_id,
             c.first_name || ' ' || c.last_name AS client_name,
+            c.phone AS client_phone,
             b.status,
             b.pass_id,
             p.used_lessons AS pass_used_lessons,
@@ -130,6 +131,7 @@ def _fetch_enriched_sessions(cur, session_id: Optional[str] = None) -> list[dict
                 "id": str(row["id"]),
                 "client_id": str(row["client_id"]),
                 "client_name": row["client_name"],
+                "client_phone": row["client_phone"],
                 "status": row["status"],
                 "pass_id": str(row["pass_id"]) if row["pass_id"] else None,
                 "pass_used_lessons": row["pass_used_lessons"],
@@ -228,8 +230,13 @@ def list_sessions(_user: dict = Depends(get_current_user)):
 @router.post("/sessions", status_code=201)
 def create_session(
     session: SessionCreate,
-    _user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
+    current_user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
 ):
+    if current_user["role"] == "INSTRUCTOR" and session.instructor_id != current_user["id"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Instruktor może dodawać wyłącznie własne zajęcia.",
+        )
     if session.duration_minutes <= 0:
         raise HTTPException(status_code=400, detail="Czas trwania zajęć musi być większy od 0.")
     if session.repeat_count < 1 or session.repeat_count > 52:
@@ -336,7 +343,7 @@ def create_session(
 def cancel_session(
     session_id: str,
     payload: Optional[SessionCancelPayload] = None,
-    _user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
+    current_user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
 ):
     target_cancelled = payload.is_cancelled if payload is not None else True
     try:
@@ -353,6 +360,15 @@ def cancel_session(
                 existing = cur.fetchone()
                 if not existing:
                     raise HTTPException(status_code=404, detail="Nie znaleziono zajęć.")
+
+                if (
+                    current_user["role"] == "INSTRUCTOR"
+                    and str(existing["instructor_id"]) != current_user["id"]
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Instruktor może odwoływać i przywracać wyłącznie własne zajęcia.",
+                    )
 
                 if not target_cancelled and existing["is_cancelled"]:
                     if _has_instructor_conflict(
@@ -401,7 +417,7 @@ def cancel_session(
 def reschedule_session(
     session_id: str,
     payload: SessionReschedulePayload,
-    _user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
+    current_user: dict = Depends(require_roles("ADMIN", "INSTRUCTOR", "RECEPTION")),
 ):
     try:
         with get_connection() as conn:
@@ -419,6 +435,17 @@ def reschedule_session(
                     raise HTTPException(status_code=404, detail="Nie znaleziono zajęć.")
 
                 target_instructor = payload.instructor_id or str(existing["instructor_id"])
+                if current_user["role"] == "INSTRUCTOR":
+                    if str(existing["instructor_id"]) != current_user["id"]:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Instruktor może przenosić wyłącznie własne zajęcia.",
+                        )
+                    if target_instructor != current_user["id"]:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Instruktor nie może przepisywać zajęć na innego instruktora.",
+                        )
                 target_facility = payload.facility_id or str(existing["facility_id"])
                 target_duration = (
                     payload.duration_minutes

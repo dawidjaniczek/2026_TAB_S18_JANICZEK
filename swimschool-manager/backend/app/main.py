@@ -12,6 +12,7 @@ from app.routers import (
     groups,
     instructors,
     passes,
+    reports,
     schedule,
 )
 
@@ -40,6 +41,7 @@ app.include_router(groups.router)
 app.include_router(schedule.router)
 app.include_router(bookings.router)
 app.include_router(passes.router)
+app.include_router(reports.router)
 app.include_router(contracts.router)
 app.include_router(client_portal.router)
 

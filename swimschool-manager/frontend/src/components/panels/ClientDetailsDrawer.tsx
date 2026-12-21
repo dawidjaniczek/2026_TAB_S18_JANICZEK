@@ -12,6 +12,12 @@ import {
   ALLOWED_DOC_ERROR,
   isAllowedDocumentFile,
 } from "./calendarUtils";
+import { formatPLN } from "./reportRates";
+import {
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  statusBadgeClass,
+} from "../../utils/labels";
 
 interface ClientDetailsDrawerProps {
   client: ClientItem;
@@ -49,6 +55,10 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
   const [newPassUntil, setNewPassUntil] = useState(() =>
     addDaysISO(todayISO(), 30)
   );
+  const [newPassPrice, setNewPassPrice] = useState(0);
+  const [newPassPaid, setNewPassPaid] = useState(0);
+  const [newPassMethod, setNewPassMethod] = useState("");
+  const [newPassPayNotes, setNewPassPayNotes] = useState("");
   const [savingPass, setSavingPass] = useState(false);
 
   // Edit pass state
@@ -58,6 +68,18 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
   const [editPassFrom, setEditPassFrom] = useState("");
   const [editPassUntil, setEditPassUntil] = useState("");
   const [editPassStatus, setEditPassStatus] = useState<PassStatus>("ACTIVE");
+  const [editPassPrice, setEditPassPrice] = useState(0);
+  const [editPassPaid, setEditPassPaid] = useState(0);
+  const [editPassMethod, setEditPassMethod] = useState("");
+  const [editPassPayNotes, setEditPassPayNotes] = useState("");
+
+  // Quick payment state
+  const [payingPassId, setPayingPassId] = useState<string | null>(null);
+  const [quickPayPrice, setQuickPayPrice] = useState(0);
+  const [quickPayPaid, setQuickPayPaid] = useState(0);
+  const [quickPayAdd, setQuickPayAdd] = useState(0);
+  const [quickPayMethod, setQuickPayMethod] = useState("");
+  const [quickPayNotes, setQuickPayNotes] = useState("");
 
   // Add contract state
   const [showAddContract, setShowAddContract] = useState(false);
@@ -143,8 +165,16 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
         valid_from: newPassFrom,
         valid_until: newPassUntil,
         status: "ACTIVE",
+        price_amount: Number(newPassPrice) || 0,
+        paid_amount: Number(newPassPaid) || 0,
+        payment_method: newPassMethod || null,
+        payment_notes: newPassPayNotes.trim() || null,
       });
       setShowAddPass(false);
+      setNewPassPrice(0);
+      setNewPassPaid(0);
+      setNewPassMethod("");
+      setNewPassPayNotes("");
       setFeedback("Dodano nowy karnet.");
       await reloadDetails();
     } catch (err) {
@@ -193,12 +223,62 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
   }
 
   function startEditPass(pass: PassItem) {
+    setPayingPassId(null);
     setEditingPassId(pass.id);
     setEditPassTotal(pass.total_lessons);
     setEditPassUsed(pass.used_lessons);
     setEditPassFrom(pass.valid_from);
     setEditPassUntil(pass.valid_until);
     setEditPassStatus(pass.status);
+    setEditPassPrice(pass.price_amount ?? 0);
+    setEditPassPaid(pass.paid_amount ?? 0);
+    setEditPassMethod(pass.payment_method ?? "");
+    setEditPassPayNotes(pass.payment_notes ?? "");
+  }
+
+  function startQuickPayment(pass: PassItem) {
+    setEditingPassId(null);
+    setPayingPassId(pass.id);
+    setQuickPayPrice(pass.price_amount ?? 0);
+    setQuickPayPaid(pass.paid_amount ?? 0);
+    setQuickPayAdd(0);
+    setQuickPayMethod(pass.payment_method ?? "");
+    setQuickPayNotes(pass.payment_notes ?? "");
+  }
+
+  async function handleSaveQuickPayment(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!payingPassId) return;
+    try {
+      setSavingPass(true);
+      setError(null);
+      setFeedback(null);
+      await api.updatePassPayment(
+        payingPassId,
+        quickPayAdd > 0
+          ? {
+              price_amount: Number(quickPayPrice) || 0,
+              add_payment: Number(quickPayAdd),
+              payment_method: quickPayMethod || null,
+              payment_notes: quickPayNotes.trim() || null,
+            }
+          : {
+              price_amount: Number(quickPayPrice) || 0,
+              paid_amount: Number(quickPayPaid) || 0,
+              payment_method: quickPayMethod || null,
+              payment_notes: quickPayNotes.trim() || null,
+            }
+      );
+      setPayingPassId(null);
+      setFeedback("Zapisano wpłatę za karnet.");
+      await reloadDetails();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Nie udało się zapisać wpłaty."
+      );
+    } finally {
+      setSavingPass(false);
+    }
   }
 
   async function handleSavePassEdit(e: FormEvent<HTMLFormElement>) {
@@ -214,6 +294,10 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
         valid_from: editPassFrom,
         valid_until: editPassUntil,
         status: editPassStatus,
+        price_amount: Number(editPassPrice) || 0,
+        paid_amount: Number(editPassPaid) || 0,
+        payment_method: editPassMethod || null,
+        payment_notes: editPassPayNotes.trim() || null,
       });
       setEditingPassId(null);
       setFeedback("Zapisano zmiany w karnecie.");
@@ -512,6 +596,49 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                     required
                   />
                 </label>
+                <label className="form-field">
+                  <span>Cena karnetu (zł)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={newPassPrice}
+                    onChange={(e) => setNewPassPrice(Number(e.target.value))}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Wpłacono (zł)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={newPassPaid}
+                    onChange={(e) => setNewPassPaid(Number(e.target.value))}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Metoda płatności</span>
+                  <select
+                    value={newPassMethod}
+                    onChange={(e) => setNewPassMethod(e.target.value)}
+                  >
+                    <option value="">— Nie wybrano —</option>
+                    {Object.entries(PAYMENT_METHOD_LABELS).map(([val, label]) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Uwagi do wpłaty</span>
+                  <input
+                    type="text"
+                    value={newPassPayNotes}
+                    onChange={(e) => setNewPassPayNotes(e.target.value)}
+                    placeholder="np. zaliczka, przelew..."
+                  />
+                </label>
               </div>
               <div className="action-row">
                 <button
@@ -595,6 +722,54 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                             )}
                           </select>
                         </label>
+                        <label className="form-field">
+                          <span>Cena (zł)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={editPassPrice}
+                            onChange={(e) =>
+                              setEditPassPrice(Number(e.target.value))
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Wpłacono (zł)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={editPassPaid}
+                            onChange={(e) =>
+                              setEditPassPaid(Number(e.target.value))
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Metoda płatności</span>
+                          <select
+                            value={editPassMethod}
+                            onChange={(e) => setEditPassMethod(e.target.value)}
+                          >
+                            <option value="">— Nie wybrano —</option>
+                            {Object.entries(PAYMENT_METHOD_LABELS).map(
+                              ([val, label]) => (
+                                <option key={val} value={val}>
+                                  {label}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </label>
+                        <label className="form-field">
+                          <span>Uwagi do wpłaty</span>
+                          <input
+                            type="text"
+                            value={editPassPayNotes}
+                            onChange={(e) => setEditPassPayNotes(e.target.value)}
+                          />
+                        </label>
                       </div>
                       <div className="action-row">
                         <button
@@ -613,13 +788,149 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                         </button>
                       </div>
                     </form>
+                  ) : payingPassId === pass.id ? (
+                    <form
+                      className="compact-form"
+                      onSubmit={handleSaveQuickPayment}
+                    >
+                      <div className="compact-form-grid">
+                        <label className="form-field">
+                          <span>Cena karnetu (zł)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={quickPayPrice}
+                            onChange={(e) =>
+                              setQuickPayPrice(Number(e.target.value))
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Łącznie wpłacono (zł)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={quickPayPaid}
+                            disabled={quickPayAdd > 0}
+                            onChange={(e) =>
+                              setQuickPayPaid(Number(e.target.value))
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Lub dopłać (+ zł)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={quickPayAdd}
+                            onChange={(e) =>
+                              setQuickPayAdd(Number(e.target.value))
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Metoda płatności</span>
+                          <select
+                            value={quickPayMethod}
+                            onChange={(e) => setQuickPayMethod(e.target.value)}
+                          >
+                            <option value="">— Nie wybrano —</option>
+                            {Object.entries(PAYMENT_METHOD_LABELS).map(
+                              ([val, label]) => (
+                                <option key={val} value={val}>
+                                  {label}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </label>
+                        <label className="form-field">
+                          <span>Uwagi</span>
+                          <input
+                            type="text"
+                            value={quickPayNotes}
+                            onChange={(e) => setQuickPayNotes(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="action-row">
+                        <button
+                          type="submit"
+                          className="primary-action small-btn"
+                          disabled={savingPass}
+                        >
+                          Zapisz wpłatę
+                        </button>
+                        {quickPayPrice > 0 && quickPayPaid < quickPayPrice && (
+                          <button
+                            type="button"
+                            className="secondary-action"
+                            onClick={() => {
+                              setQuickPayAdd(0);
+                              setQuickPayPaid(quickPayPrice);
+                            }}
+                          >
+                            Opłać całość ({formatPLN(quickPayPrice)})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary-action"
+                          onClick={() => setPayingPassId(null)}
+                        >
+                          Anuluj
+                        </button>
+                      </div>
+                    </form>
                   ) : (
                     <>
                       <div className="drawer-item-head">
                         <div>
-                          <strong>Wejścia: {pass.counter}</strong>
+                          <div className="pass-counter-phone-row">
+                            <strong>Wejścia: {pass.counter}</strong>
+                            {(pass.client_phone || client.phone) && (
+                              <a
+                                href={`tel:${pass.client_phone || client.phone}`}
+                                className="phone-chip"
+                              >
+                                📞 {pass.client_phone || client.phone}
+                              </a>
+                            )}
+                          </div>
                           <div className="sub-text">
                             Ważność: {pass.valid_from} – {pass.valid_until}
+                          </div>
+                          <div className="payment-meta-row" style={{ marginTop: 6 }}>
+                            <span
+                              className={statusBadgeClass(
+                                pass.payment_status ?? "NOT_SET"
+                              )}
+                            >
+                              {PAYMENT_STATUS_LABELS[
+                                pass.payment_status ?? "NOT_SET"
+                              ] ?? pass.payment_status}
+                            </span>
+                            <span className="sub-text">
+                              Wpłacono:{" "}
+                              <strong>{formatPLN(pass.paid_amount ?? 0)}</strong>
+                              {(pass.price_amount ?? 0) > 0
+                                ? ` / ${formatPLN(pass.price_amount ?? 0)}`
+                                : ""}
+                              {pass.payment_method
+                                ? ` • ${PAYMENT_METHOD_LABELS[pass.payment_method] ?? pass.payment_method}`
+                                : ""}
+                            </span>
+                            {(pass.balance_due ?? 0) > 0 && (
+                              <span
+                                className="sub-text"
+                                style={{ color: "#b91c1c", fontWeight: 700 }}
+                              >
+                                (do zapłaty: {formatPLN(pass.balance_due ?? 0)})
+                              </span>
+                            )}
                           </div>
                         </div>
                         <span
@@ -644,6 +955,13 @@ export function ClientDetailsDrawer({ client }: ClientDetailsDrawerProps) {
                           onClick={() => setHistoryPass(pass)}
                         >
                           📅 Odbyte zajęcia
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-action"
+                          onClick={() => startQuickPayment(pass)}
+                        >
+                          💳 Wpłata
                         </button>
                         <button
                           type="button"

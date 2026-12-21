@@ -178,6 +178,11 @@ CREATE TABLE "passes" (
   "valid_from" date NOT NULL,
   "valid_until" date NOT NULL,
   "status" pass_status NOT NULL DEFAULT 'ACTIVE',
+  "price_amount" numeric(10, 2) NOT NULL DEFAULT 0 CHECK ("price_amount" >= 0),
+  "paid_amount" numeric(10, 2) NOT NULL DEFAULT 0 CHECK ("paid_amount" >= 0),
+  "payment_method" varchar(30),
+  "paid_at" timestamp,
+  "payment_notes" text,
   CHECK ("valid_until" >= "valid_from")
 );
 

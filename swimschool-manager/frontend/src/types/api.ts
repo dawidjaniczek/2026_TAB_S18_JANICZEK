@@ -3,6 +3,7 @@ export type UserRole = "ADMIN" | "RECEPTION" | "INSTRUCTOR" | "USER";
 export type SkillLevel = "BEGINNER" | "INTERMEDIATE" | "ADVANCED";
 export type ClientStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED";
 export type PassStatus = "ACTIVE" | "FROZEN" | "EXPIRED" | "FINISHED";
+export type PaymentStatus = "PAID" | "PARTIAL" | "UNPAID" | "NOT_SET";
 export type BookingStatus =
   | "BOOKED"
   | "ATTENDED"
@@ -97,6 +98,7 @@ export interface PassItem {
   id: string;
   client_id: string;
   client_name?: string;
+  client_phone?: string;
   total_lessons: number;
   used_lessons: number;
   remaining_lessons: number;
@@ -105,6 +107,13 @@ export interface PassItem {
   valid_until: string;
   status: PassStatus;
   lesson_category?: "INDIVIDUAL" | "GROUP" | "UNSPECIFIED";
+  price_amount?: number;
+  paid_amount?: number;
+  balance_due?: number;
+  payment_status?: PaymentStatus;
+  payment_method?: string | null;
+  paid_at?: string | null;
+  payment_notes?: string | null;
 }
 
 export interface PassCreatePayload {
@@ -113,6 +122,10 @@ export interface PassCreatePayload {
   valid_from: string;
   valid_until: string;
   status?: PassStatus;
+  price_amount?: number;
+  paid_amount?: number;
+  payment_method?: string | null;
+  payment_notes?: string | null;
 }
 
 export interface PassUpdatePayload {
@@ -121,6 +134,18 @@ export interface PassUpdatePayload {
   valid_from?: string;
   valid_until?: string;
   status?: PassStatus;
+  price_amount?: number;
+  paid_amount?: number;
+  payment_method?: string | null;
+  payment_notes?: string | null;
+}
+
+export interface PassPaymentPayload {
+  price_amount?: number;
+  paid_amount?: number;
+  add_payment?: number;
+  payment_method?: string | null;
+  payment_notes?: string | null;
 }
 
 export interface PassAttendedLessonItem {
@@ -300,6 +325,7 @@ export interface SessionBookingItem {
   id: string;
   client_id: string;
   client_name: string;
+  client_phone?: string;
   status: BookingStatus | string;
   pass_id: string | null;
   pass_used_lessons: number | null;
@@ -363,6 +389,7 @@ export interface BookingItem {
   status: BookingStatus;
   booked_at: string;
   client_name: string;
+  client_phone?: string;
   start_time: string;
   duration_minutes?: number;
   lesson_type: string;
@@ -431,4 +458,119 @@ export interface ClientSchoolInfo {
   facilities: FacilityItem[];
   groups: GroupItem[];
   announcements: SchoolAnnouncement[];
+}
+
+export type ReportSection = "full" | "attendance" | "payments" | "instructors";
+
+export interface AttendanceReportSummary {
+  total_bookings: number;
+  attended: number;
+  no_show: number;
+  cancelled_on_time: number;
+  booked: number;
+  rescheduled: number;
+  attendance_rate_pct: number;
+}
+
+export interface AttendanceByGroupItem {
+  group_name: string;
+  lesson_type: string;
+  sessions_count: number;
+  total_bookings: number;
+  attended: number;
+  no_show: number;
+  cancelled: number;
+  attendance_rate_pct: number;
+}
+
+export interface AttendanceByInstructorItem {
+  instructor_id: string;
+  instructor_name: string;
+  sessions_count: number;
+  total_bookings: number;
+  attended: number;
+  no_show: number;
+  booked: number;
+  attendance_rate_pct: number;
+}
+
+export interface AttendanceByClientItem {
+  client_id: string;
+  client_name: string;
+  client_phone: string;
+  total_bookings: number;
+  attended: number;
+  no_show: number;
+  cancelled: number;
+  attendance_rate_pct: number;
+}
+
+export interface AttendanceDailyPoint {
+  date: string;
+  attended: number;
+  no_show: number;
+  booked: number;
+}
+
+export interface AttendanceReportResponse {
+  period_label: string;
+  summary: AttendanceReportSummary;
+  by_group: AttendanceByGroupItem[];
+  by_instructor: AttendanceByInstructorItem[];
+  by_client: AttendanceByClientItem[];
+  daily_trend: AttendanceDailyPoint[];
+}
+
+export interface PaymentsReportSummary {
+  passes_count: number;
+  total_price: number;
+  total_paid: number;
+  total_due: number;
+  paid_count: number;
+  partial_count: number;
+  unpaid_count: number;
+  not_set_count: number;
+}
+
+export interface PaymentsByMethodItem {
+  method: string;
+  count: number;
+  total_paid: number;
+}
+
+export interface PaymentsByClientItem {
+  client_id: string;
+  client_name: string;
+  client_phone: string;
+  passes_count: number;
+  total_price: number;
+  total_paid: number;
+  balance_due: number;
+}
+
+export interface PaymentsReportPassItem {
+  pass_id: string;
+  client_id: string;
+  client_name: string;
+  client_phone: string;
+  counter: string;
+  valid_from: string;
+  valid_until: string;
+  status: PassStatus;
+  price_amount: number;
+  paid_amount: number;
+  balance_due: number;
+  payment_status: PaymentStatus;
+  payment_method: string | null;
+  paid_at: string | null;
+  payment_notes: string | null;
+}
+
+export interface PaymentsReportResponse {
+  period_label: string;
+  scope: "period" | "all";
+  summary: PaymentsReportSummary;
+  by_method: PaymentsByMethodItem[];
+  by_client: PaymentsByClientItem[];
+  passes: PaymentsReportPassItem[];
 }

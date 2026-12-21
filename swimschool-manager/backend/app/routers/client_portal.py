@@ -112,7 +112,8 @@ def get_my_profile(current_user: dict = Depends(require_roles("USER"))):
                 SELECT id, total_lessons, used_lessons,
                        (total_lessons - used_lessons) AS remaining_lessons,
                        used_lessons || '/' || total_lessons AS counter,
-                       valid_from, valid_until, status
+                       valid_from, valid_until, status,
+                       price_amount, paid_amount, payment_method, paid_at, payment_notes
                 FROM passes
                 WHERE client_id = %s AND status = 'ACTIVE'
                 ORDER BY valid_until ASC
@@ -123,6 +124,20 @@ def get_my_profile(current_user: dict = Depends(require_roles("USER"))):
             active_pass = cur.fetchone()
             if active_pass:
                 active_pass["id"] = str(active_pass["id"])
+                price = float(active_pass.get("price_amount") or 0)
+                paid = float(active_pass.get("paid_amount") or 0)
+                active_pass["price_amount"] = round(price, 2)
+                active_pass["paid_amount"] = round(paid, 2)
+                active_pass["balance_due"] = round(max(0.0, price - paid), 2)
+                active_pass["payment_status"] = (
+                    "NOT_SET"
+                    if price <= 0 and paid <= 0
+                    else "PAID"
+                    if paid >= price and paid > 0
+                    else "PARTIAL"
+                    if paid > 0
+                    else "UNPAID"
+                )
 
             cur.execute(
                 """
@@ -398,7 +413,12 @@ def get_my_passes(current_user: dict = Depends(require_roles("USER"))):
                     used_lessons || '/' || total_lessons AS counter,
                     valid_from,
                     valid_until,
-                    status
+                    status,
+                    price_amount,
+                    paid_amount,
+                    payment_method,
+                    paid_at,
+                    payment_notes
                 FROM passes
                 WHERE client_id = %s
                 ORDER BY valid_until DESC;
@@ -409,6 +429,20 @@ def get_my_passes(current_user: dict = Depends(require_roles("USER"))):
             for r in rows:
                 r["id"] = str(r["id"])
                 r["client_id"] = str(r["client_id"])
+                price = float(r.get("price_amount") or 0)
+                paid = float(r.get("paid_amount") or 0)
+                r["price_amount"] = round(price, 2)
+                r["paid_amount"] = round(paid, 2)
+                r["balance_due"] = round(max(0.0, price - paid), 2)
+                r["payment_status"] = (
+                    "NOT_SET"
+                    if price <= 0 and paid <= 0
+                    else "PAID"
+                    if paid >= price and paid > 0
+                    else "PARTIAL"
+                    if paid > 0
+                    else "UNPAID"
+                )
             return rows
 
 

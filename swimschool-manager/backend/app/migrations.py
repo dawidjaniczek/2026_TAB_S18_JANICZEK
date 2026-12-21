@@ -61,4 +61,16 @@ def ensure_schema_and_seed() -> None:
                   AND i.id IS NULL;
                 """
             )
+
+            # Kontrola wplat za karnety (niedestrukcyjna migracja tabeli passes)
+            cur.execute(
+                """
+                ALTER TABLE passes
+                ADD COLUMN IF NOT EXISTS price_amount numeric(10, 2) NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS paid_amount numeric(10, 2) NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS payment_method varchar(30),
+                ADD COLUMN IF NOT EXISTS paid_at timestamp,
+                ADD COLUMN IF NOT EXISTS payment_notes text;
+                """
+            )
         conn.commit()

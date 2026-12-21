@@ -55,6 +55,7 @@ function renderModuleContent(
           canCreate
           instructorId={user.id}
           instructorFullName={fullName}
+          lockToInstructor
         />
       );
     case "attendance":

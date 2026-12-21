@@ -93,7 +93,16 @@ export function BookingsTable() {
                 </td>
                 <td>{formatDateTime(b.start_time)}</td>
                 <td>{LESSON_TYPE_LABELS[b.lesson_type] ?? b.lesson_type}</td>
-                <td>{b.pass_counter}</td>
+                <td>
+                  <strong>{b.pass_counter}</strong>
+                  {b.client_phone && (
+                    <div className="sub-text">
+                      <a href={`tel:${b.client_phone}`} className="phone-link">
+                        📞 {b.client_phone}
+                      </a>
+                    </div>
+                  )}
+                </td>
                 <td>
                   <span className={statusBadgeClass(b.status)}>
                     {BOOKING_STATUS_LABELS[b.status] ?? b.status}

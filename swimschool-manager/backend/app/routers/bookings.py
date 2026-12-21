@@ -110,6 +110,7 @@ def list_bookings(
             b.status,
             b.booked_at,
             c.first_name || ' ' || c.last_name AS client_name,
+            c.phone AS client_phone,
             ls.start_time,
             ls.duration_minutes,
             ls.type AS lesson_type,

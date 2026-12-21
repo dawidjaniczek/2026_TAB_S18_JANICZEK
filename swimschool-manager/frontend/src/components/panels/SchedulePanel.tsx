@@ -94,12 +94,14 @@ interface SchedulePanelProps {
   canCreate?: boolean;
   instructorId?: string;
   instructorFullName?: string;
+  lockToInstructor?: boolean;
 }
 
 export function SchedulePanel({
   canCreate = false,
   instructorId: defaultInstructorId,
   instructorFullName,
+  lockToInstructor = false,
 }: SchedulePanelProps) {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [facilities, setFacilities] = useState<FacilityItem[]>([]);
@@ -272,17 +274,48 @@ export function SchedulePanel({
   const nowDate = useMemo(() => new Date(nowMs), [nowMs]);
   const todayKey = toLocalDateKey(nowDate);
 
+  const lockedInstructorId = useMemo(() => {
+    if (!lockToInstructor) return null;
+    if (defaultInstructorId) return defaultInstructorId;
+    if (instructorFullName) {
+      const found = instructors.find(
+        (i) => `${i.first_name} ${i.last_name}` === instructorFullName
+      );
+      if (found) return found.id;
+    }
+    return null;
+  }, [lockToInstructor, defaultInstructorId, instructorFullName, instructors]);
+
+  const effectiveFormInstructorId =
+    lockToInstructor && lockedInstructorId
+      ? lockedInstructorId
+      : formInstructorId;
+
   // Filtered sessions for the active calendar dropdown view
   const calendarFilteredSessions = useMemo(
     () =>
       sessions.filter((s) => {
         if (!showCancelledOnCalendar && s.is_cancelled) return false;
         if (isGroupCalendarView) {
+          if (lockToInstructor && lockedInstructorId) {
+            return s.type !== "INDIVIDUAL" && s.instructor_id === lockedInstructorId;
+          }
           return s.type !== "INDIVIDUAL";
         }
-        return s.instructor_id === calendarView && s.type === "INDIVIDUAL";
+        const targetInstId =
+          lockToInstructor && lockedInstructorId
+            ? lockedInstructorId
+            : calendarView;
+        return s.instructor_id === targetInstId && s.type === "INDIVIDUAL";
       }),
-    [sessions, calendarView, isGroupCalendarView, showCancelledOnCalendar]
+    [
+      sessions,
+      calendarView,
+      isGroupCalendarView,
+      showCancelledOnCalendar,
+      lockToInstructor,
+      lockedInstructorId,
+    ]
   );
 
   const weekDayKeys = useMemo(
@@ -336,6 +369,12 @@ export function SchedulePanel({
   // Upcoming (limit 10) / Archive (sortable) / All (sortable)
   const { displayedListSessions, totalUpcomingCount } = useMemo(() => {
     const baseFiltered = sessions.filter((s) => {
+      if (lockToInstructor && lockedInstructorId) {
+        if (listInstructorOnly && s.instructor_id !== lockedInstructorId) {
+          return false;
+        }
+        return true;
+      }
       if (listInstructorOnly && !isGroupCalendarView && calendarView) {
         if (s.instructor_id !== calendarView) return false;
       }
@@ -417,6 +456,8 @@ export function SchedulePanel({
     nowMs,
     archiveSortField,
     archiveSortDir,
+    lockToInstructor,
+    lockedInstructorId,
   ]);
 
   const activeModalSession = useMemo(
@@ -446,7 +487,10 @@ export function SchedulePanel({
       setLessonType("GROUP");
     } else {
       setLessonType("INDIVIDUAL");
-      if (calendarView) setFormInstructorId(calendarView);
+      if (!lockToInstructor && calendarView) setFormInstructorId(calendarView);
+    }
+    if (lockToInstructor && lockedInstructorId) {
+      setFormInstructorId(lockedInstructorId);
     }
     setSessionDate(toLocalDateKey(day));
     setSessionTime(slotStart);
@@ -458,7 +502,8 @@ export function SchedulePanel({
 
   async function handleCreateSession(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!formInstructorId || !facilityId || !sessionDate || !sessionTime) {
+    const targetInstructorId = effectiveFormInstructorId;
+    if (!targetInstructorId || !facilityId || !sessionDate || !sessionTime) {
       setFormError("Uzupełnij instruktora, obiekt, datę i godzinę.");
       return;
     }
@@ -469,7 +514,7 @@ export function SchedulePanel({
       setFormSuccess(null);
 
       const created = await api.createSession({
-        instructor_id: formInstructorId,
+        instructor_id: targetInstructorId,
         facility_id: facilityId,
         swim_group_id: lessonType === "INDIVIDUAL" ? null : groupId || null,
         client_id: lessonType === "INDIVIDUAL" ? clientId || null : null,
@@ -489,7 +534,7 @@ export function SchedulePanel({
       );
 
       setCalendarView(
-        lessonType === "INDIVIDUAL" ? formInstructorId : GROUP_CALENDAR_VIEW
+        lessonType === "INDIVIDUAL" ? targetInstructorId : GROUP_CALENDAR_VIEW
       );
       setWeekStart(getMondayOfWeek(new Date(`${sessionDate}T12:00:00`)));
       await reloadSessionsAndData();
@@ -540,7 +585,12 @@ export function SchedulePanel({
                   setLessonType("GROUP");
                 } else {
                   setLessonType("INDIVIDUAL");
-                  if (calendarView) setFormInstructorId(calendarView);
+                  if (!lockToInstructor && calendarView) {
+                    setFormInstructorId(calendarView);
+                  }
+                }
+                if (lockToInstructor && lockedInstructorId) {
+                  setFormInstructorId(lockedInstructorId);
                 }
                 setShowCreateForm((prev) => !prev);
               }}
@@ -561,29 +611,43 @@ export function SchedulePanel({
                 onChange={(e) => {
                   const val = e.target.value;
                   setCalendarView(val);
-                  if (val !== GROUP_CALENDAR_VIEW) {
+                  if (!lockToInstructor && val !== GROUP_CALENDAR_VIEW) {
                     setFormInstructorId(val);
                   }
                 }}
               >
-                <optgroup label="Zajęcia grupowe">
-                  <option value={GROUP_CALENDAR_VIEW}>
-                    Zajęcia grupowe (wszystkie)
-                  </option>
-                </optgroup>
-                <optgroup label="Harmonogramy indywidualne instruktorów">
-                  {instructors.length === 0 ? (
-                    <option value="" disabled>
-                      Brak instruktorów
+                {lockToInstructor && lockedInstructorId ? (
+                  <>
+                    <option value={lockedInstructorId}>
+                      Moje zajęcia indywidualne (
+                      {instructorFullName ?? "Mój harmonogram"})
                     </option>
-                  ) : (
-                    instructors.map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        {inst.first_name} {inst.last_name}
+                    <option value={GROUP_CALENDAR_VIEW}>
+                      Moje zajęcia grupowe
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    <optgroup label="Zajęcia grupowe">
+                      <option value={GROUP_CALENDAR_VIEW}>
+                        Zajęcia grupowe (wszystkie)
                       </option>
-                    ))
-                  )}
-                </optgroup>
+                    </optgroup>
+                    <optgroup label="Harmonogramy indywidualne instruktorów">
+                      {instructors.length === 0 ? (
+                        <option value="" disabled>
+                          Brak instruktorów
+                        </option>
+                      ) : (
+                        instructors.map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {inst.first_name} {inst.last_name}
+                          </option>
+                        ))
+                      )}
+                    </optgroup>
+                  </>
+                )}
               </select>
             </label>
 
@@ -646,13 +710,19 @@ export function SchedulePanel({
               </label>
 
               <label className="form-field">
-                <span>Instruktor *</span>
+                <span>
+                  Instruktor *{lockToInstructor ? " (tylko własne zajęcia)" : ""}
+                </span>
                 <select
-                  value={formInstructorId}
+                  value={effectiveFormInstructorId}
                   onChange={(e) => setFormInstructorId(e.target.value)}
+                  disabled={lockToInstructor}
                   required
                 >
-                  {instructors.map((inst) => (
+                  {(lockToInstructor && lockedInstructorId
+                    ? instructors.filter((inst) => inst.id === lockedInstructorId)
+                    : instructors
+                  ).map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.first_name} {inst.last_name}
                     </option>
@@ -670,7 +740,7 @@ export function SchedulePanel({
                     <option value="">-- Bez przypisania kursanta --</option>
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.first_name} {c.last_name}
+                        {c.first_name} {c.last_name} ({c.phone})
                       </option>
                     ))}
                   </select>
@@ -683,9 +753,13 @@ export function SchedulePanel({
                     onChange={(e) => {
                       const nextGid = e.target.value;
                       setGroupId(nextGid);
-                      const chosenGroup = groups.find((g) => g.id === nextGid);
-                      if (chosenGroup?.instructors[0]) {
-                        setFormInstructorId(chosenGroup.instructors[0].id);
+                      if (!lockToInstructor) {
+                        const chosenGroup = groups.find(
+                          (g) => g.id === nextGid
+                        );
+                        if (chosenGroup?.instructors[0]) {
+                          setFormInstructorId(chosenGroup.instructors[0].id);
+                        }
                       }
                     }}
                   >
@@ -1383,7 +1457,15 @@ export function SchedulePanel({
                         <td>
                           <strong>{participantText}</strong>
                         </td>
-                        <td>{lessonCounterText}</td>
+                        <td>
+                          <strong>{lessonCounterText}</strong>
+                          {session.type === "INDIVIDUAL" &&
+                            firstBooking?.client_phone && (
+                              <div className="sub-text">
+                                📞 {firstBooking.client_phone}
+                              </div>
+                            )}
+                        </td>
                         <td>{session.instructor_name}</td>
                         <td>{session.facility_name}</td>
                         <td>
@@ -1458,7 +1540,13 @@ export function SchedulePanel({
           instructors={instructors}
           facilities={facilities}
           clients={clients}
-          canManage={canCreate}
+          canManage={
+            canCreate &&
+            (!lockToInstructor ||
+              !lockedInstructorId ||
+              activeModalSession.instructor_id === lockedInstructorId)
+          }
+          lockInstructor={lockToInstructor}
           onClose={() => setSelectedSessionId(null)}
           onChanged={reloadSessionsAndData}
         />

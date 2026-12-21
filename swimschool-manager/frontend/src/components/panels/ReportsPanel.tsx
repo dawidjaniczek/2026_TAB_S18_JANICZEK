@@ -5,8 +5,12 @@ import type {
   FacilityItem,
   GroupItem,
   InstructorItem,
+  ReportSection,
   SessionItem,
 } from "../../types/api";
+import { AttendanceReportTab } from "./AttendanceReportTab";
+import { PaymentsReportTab } from "./PaymentsReportTab";
+import { HorizontalBarChart } from "./ReportCharts";
 import { formatEndTime, toLocalTimeHHMM } from "./calendarUtils";
 import {
   GROUP_RATE_ROWS,
@@ -78,6 +82,12 @@ export function ReportsPanel() {
     () => initialDate.getMonth() + 1
   );
   const [selectedPeriod, setSelectedPeriod] = useState<MonthPeriod>("full");
+  const [activeTab, setActiveTab] = useState<
+    "instructors" | "attendance" | "payments"
+  >("instructors");
+  const [paymentsScope, setPaymentsScope] = useState<"all" | "period">("all");
+  const [exportingPdf, setExportingPdf] = useState<ReportSection | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [earningsMode, setEarningsMode] = useState<"projected" | "completed">(
     "projected"
   );
@@ -311,21 +321,68 @@ export function ReportsPanel() {
     selectedPeriod
   );
 
+  async function handleExportPdf(section: ReportSection) {
+    try {
+      setExportingPdf(section);
+      setPdfError(null);
+      await api.downloadReportPdf(
+        selectedYear,
+        selectedMonth,
+        selectedPeriod,
+        section,
+        paymentsScope
+      );
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : "Nie udało się wygenerować pliku PDF."
+      );
+    } finally {
+      setExportingPdf(null);
+    }
+  }
+
   return (
     <div className="panel-stack">
-      {/* WYBÓR MIESIĄCA I POŁOWY MIESIĄCA */}
+      {/* ZAKŁADKI RAPORTÓW */}
+      <div className="module-nav" style={{ marginBottom: 4 }}>
+        <button
+          type="button"
+          className={`nav-pill ${activeTab === "instructors" ? "active" : ""}`}
+          onClick={() => setActiveTab("instructors")}
+        >
+          🏊 Instruktorzy i zarobki
+        </button>
+        <button
+          type="button"
+          className={`nav-pill ${activeTab === "attendance" ? "active" : ""}`}
+          onClick={() => setActiveTab("attendance")}
+        >
+          ✓ Raport obecności
+        </button>
+        <button
+          type="button"
+          className={`nav-pill ${activeTab === "payments" ? "active" : ""}`}
+          onClick={() => setActiveTab("payments")}
+        >
+          💳 Kontrola wpłat za karnety
+        </button>
+      </div>
+
+      {/* WYBÓR MIESIĄCA, POŁOWY MIESIĄCA ORAZ EKSPORT DO PDF Z WYKRESAMI */}
       <section className="panel-card">
         <div className="panel-card-header" style={{ marginBottom: 12 }}>
           <div>
-            <h3>Okres raportu</h3>
+            <h3>Okres raportu i eksport PDF</h3>
             <p className="panel-muted">
-              Wybierz rok, miesiąc oraz cały miesiąc lub jego połowę.
+              Wybierz rok, miesiąc oraz cały miesiąc lub jego połowę. Możesz pobrać raport PDF z wykresami.
             </p>
           </div>
           <span className="count-pill">{periodLabel}</span>
         </div>
 
-        <div className="sort-toolbar" style={{ marginBottom: 0 }}>
+        <div className="sort-toolbar" style={{ marginBottom: 14 }}>
           <div className="sort-controls">
             <label className="sort-label">
               <span>Rok:</span>
@@ -375,7 +432,72 @@ export function ReportsPanel() {
             </label>
           </div>
         </div>
+
+        <div className="pdf-export-bar">
+          <span className="pdf-export-label">Eksport do PDF (z wykresami):</span>
+          <div className="actions-row">
+            <button
+              type="button"
+              className="primary-action small-btn"
+              disabled={exportingPdf !== null}
+              onClick={() => handleExportPdf("full")}
+            >
+              {exportingPdf === "full"
+                ? "Generowanie PDF..."
+                : "📄 Pełny raport PDF"}
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={exportingPdf !== null}
+              onClick={() => handleExportPdf("attendance")}
+            >
+              {exportingPdf === "attendance" ? "Generowanie..." : "PDF Obecności"}
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={exportingPdf !== null}
+              onClick={() => handleExportPdf("payments")}
+            >
+              {exportingPdf === "payments" ? "Generowanie..." : "PDF Wpłaty"}
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={exportingPdf !== null}
+              onClick={() => handleExportPdf("instructors")}
+            >
+              {exportingPdf === "instructors"
+                ? "Generowanie..."
+                : "PDF Instruktorzy"}
+            </button>
+          </div>
+        </div>
+
+        {pdfError && (
+          <p className="panel-error" style={{ marginTop: 10, marginBottom: 0 }}>
+            {pdfError}
+          </p>
+        )}
       </section>
+
+      {activeTab === "attendance" ? (
+        <AttendanceReportTab
+          year={selectedYear}
+          month={selectedMonth}
+          period={selectedPeriod}
+        />
+      ) : activeTab === "payments" ? (
+        <PaymentsReportTab
+          year={selectedYear}
+          month={selectedMonth}
+          period={selectedPeriod}
+          scope={paymentsScope}
+          onScopeChange={setPaymentsScope}
+        />
+      ) : (
+        <>
 
       {/* PODSTAWOWE STATYSTYKI (BEZ GRUP, ZAPLANOWANYCH ZAJĘĆ I FREKWENCJI) */}
       <div className="stats-grid">
@@ -676,6 +798,22 @@ export function ReportsPanel() {
           </div>
         )}
 
+        {instructorReports.length > 0 && (
+          <div style={{ marginBottom: 18 }}>
+            <HorizontalBarChart
+              title="Wykres zarobków instruktorów"
+              subtitle={periodLabel}
+              items={instructorReports.map((row) => ({
+                label: `${row.instructor.first_name} ${row.instructor.last_name}`,
+                subLabel: `ind.: ${formatPLN(row.individualEarnings)}, gr.: ${formatPLN(row.groupEarnings)}`,
+                value: row.totalEarnings,
+                valueLabel: formatPLN(row.totalEarnings),
+                color: "#087da5",
+              }))}
+            />
+          </div>
+        )}
+
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -733,6 +871,8 @@ export function ReportsPanel() {
           </table>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }
